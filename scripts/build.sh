@@ -22,6 +22,16 @@ else
   python3 scripts/link_deps.py
 fi
 
+# DSH Desktop: 宿主包在 app.asar 里，link_deps.py 看不到；用运行中的 Electron 可执行文件
+# 抽出插件运行时需要的那几个 @deepseek-ai/* 包再链上，避免 ERR_MODULE_NOT_FOUND。
+desktop_app="/Applications/DeepSeek Harness.app"
+dsh_host="${DSH_NODE_EXECUTABLE:-$desktop_app/Contents/MacOS/DeepSeek Harness}"
+if [ -x "$dsh_host" ] && [ -f "$desktop_app/Contents/Resources/app.asar" ]; then
+  ELECTRON_RUN_AS_NODE=1 "$dsh_host" scripts/extract_desktop_host.cjs
+  rm -f node_modules/@deepseek-ai
+  ln -s "$PWD/.host-deps/node_modules/@deepseek-ai" node_modules/@deepseek-ai
+fi
+
 rm -rf lib
 mkdir -p lib
 npx tsdown

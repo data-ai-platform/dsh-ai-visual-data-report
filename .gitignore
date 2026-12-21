@@ -9,3 +9,6 @@ __pycache__/
 *.pyc
 npm-debug.log*
 .npm/
+
+# 本机从 Desktop 抽取的宿主依赖（仅目录安装用）
+.host-deps/
