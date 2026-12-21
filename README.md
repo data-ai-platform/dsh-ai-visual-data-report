@@ -1,36 +1,34 @@
-# 数据报告
+# Data Reports
 
-把 AI 数据分析能力接进 DeepSeek Harness：在对话里查数据、做分析、出报告，结果直接回到会话中。
+Bring AI data analysis into DeepSeek Harness: ask questions, run analyses, and produce reports — with results delivered right back in the conversation.
 
-![动图预览：把业务问题变成图表、报告与演示稿](docs/preview.gif)
+## What it does
 
-## 能做什么
+- **Start an analysis in one sentence**: ask a business question and the plugin picks a suitable knowledge base, runs the analysis, and returns the conclusion.
+- **Knowledge base recommendations**: lists the available knowledge bases (own / shared / public) for your question and recommends one for your confirmation.
+- **Built-in market data**: ships a US equity daily quotes knowledge base, so stock, market and trading questions work right away.
+- **Turn conclusions into reports**: render the analysis into PPT, HTML or illustrated reports, previewed directly in DSH.
+- **Follow-up in the same session**: keep asking in an existing analysis and preserve the context.
+- **Unified artifact handling**: charts, Excel and other artifacts come with download links; PPT / HTML / illustrated reports open in the platform to view and edit.
 
-- **一句话开始分析**：提出业务问题，插件自动挑选合适的数据知识库，发起分析并取回结论。
-- **知识库推荐**：按你的问题列出可选知识库（自有 / 共享 / 公开），给出推荐并等你确认。
-- **默认行情数据**：自带美股日线行情知识库，问股票、行情、交易数据可以直接分析。
-- **结论生成报告**：把分析结论做成 PPT、HTML 或插画报告，在 DSH 里直接预览。
-- **同一会话追问**：在已有分析上继续追问，保留上下文。
-- **产物统一查看**：图表、Excel 等产物给出下载链接；PPT / HTML / 插画报告引导到平台查看和编辑。
+## How to use
 
-## 怎么用
+Just ask in the conversation, for example:
 
-直接在对话里提问，例如：
+- "What was GMV per channel last month? Compare them for me."
+- "Show the DAU trend over the last 30 days and generate a PPT."
+- "What has NVIDIA's stock done over the past year?"
 
-- “上个月各渠道的 GMV 是多少？帮我做个对比”
-- “看一下最近 30 天的 DAU 趋势，并生成一份 PPT”
-- “英伟达最近一年的股价走势怎么样？”
+When a knowledge base needs to be selected first, the plugin lists candidates and recommends one; confirm and the analysis starts. The process is shown as cards, and once done you can read the conclusion, keep asking, or generate a report.
 
-需要先选知识库时，插件会给出候选和推荐，确认后开始分析。分析过程会以卡片形式展示，完成后可以直接看结论、继续追问或生成报告。
+## Sign in
 
-## 登录
+You sign in once from the plugin page in DSH; the browser authorization is saved automatically. When the sign-in expires, the plugin page prompts you to sign in again.
 
-首次使用需要登录账号：在 DSH 的插件页点「登录」，浏览器完成授权后自动保存登录状态。登录过期时插件页会提示重新登录。
+## Interface language
 
-## 界面语言
+Follows the DSH interface language; Chinese and English are supported.
 
-跟随 DSH 的界面语言，支持中文和英文。
+## Installation
 
-## 安装
-
-在 DSH 的 **Plugins → Add plugin** 里安装插件包（`.tgz`），或指向本地目录；安装后在插件列表里启用即可。
+In DSH, install the plugin package (`.tgz`) from **Plugins → Add plugin**, or point it at a local directory; then enable it in the plugin list.
