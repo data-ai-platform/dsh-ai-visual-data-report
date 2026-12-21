@@ -18,7 +18,7 @@ export async function handleDomeryOAuthApi(
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) {
     return jsonResponse(415, {
       error: 'invalid_request',
-      message: '请从 DSH 插件页发起 Domery 登录。',
+      message: '请从 DSH 插件页发起登录。',
     });
   }
   let body: unknown;
@@ -46,7 +46,7 @@ export async function handleDomeryOAuthApi(
     const detail = error instanceof Error ? error.message : String(error);
     return jsonResponse(502, {
       error: 'start_failed',
-      message: '无法发起 Domery 登录，请稍后重试。',
+      message: '无法发起登录，请稍后重试。',
       detail,
     });
   }

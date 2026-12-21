@@ -1,14 +1,17 @@
-/** Domery OAuth2（授权码 + PKCE）登录流程。 */
+/** 数据平台授权（授权码 + PKCE）登录流程。 */
 import { createHash, randomBytes } from 'node:crypto';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { DomeryApiError } from './api.ts';
 import type { DomeryConfig } from './config.ts';
 import type { DomeryOAuthStatus } from './fragment.ts';
 
 const DEFAULT_CALLBACK_PATH = '/domery/oauth/callback';
 const ATTEMPT_TTL_MS = 10 * 60 * 1000;
 const LOGIN_WAIT_MS = 5 * 1000;
+/** token 服务端校验结果缓存时长：启动一次、插件页打开一次即可，不必每次轮询都打接口。 */
+const VERIFY_TTL_MS = 60 * 1000;
 
 type OAuthPageLocale = 'zh' | 'en';
 
@@ -31,37 +34,37 @@ const PAGE_TEXT: Record<OAuthPageLocale, {
   returnWebLink: string;
 }> = {
   zh: {
-    invalidRequestTitle: 'Domery 授权请求无效',
+    invalidRequestTitle: '授权请求无效',
     invalidRequestMessage: '请返回 DSH 重新发起授权。',
     callbackNotFoundTitle: '未找到授权回调',
     callbackNotFoundMessage: '请返回 DSH 重新发起授权。',
-    expiredTitle: 'Domery 授权请求已失效',
+    expiredTitle: '授权请求已失效',
     expiredMessage: '可能是 DSH 重启过，或已经在 DSH 里重新发起了授权。请返回 DSH 重新点击登录。',
-    incompleteTitle: 'Domery 授权未完成',
+    incompleteTitle: '授权未完成',
     incompleteMessage: '授权被拒绝或失败，请返回 DSH 重新发起授权。',
-    missingCodeTitle: 'Domery 授权请求无效',
+    missingCodeTitle: '授权请求无效',
     missingCodeMessage: '回调缺少 code，请返回 DSH 重新发起授权。',
-    successTitle: 'Domery 授权成功',
+    successTitle: '授权成功',
     successMessage: '可以关闭此页面，并返回 DSH 继续使用。',
-    failedTitle: 'Domery 授权失败',
+    failedTitle: '授权失败',
     failedMessage: (reason) => `授权失败，请返回 DSH 重试：${reason}`,
     returnLink: '返回 DSH 客户端',
     returnWebLink: '或在新标签页打开 DSH Web',
   },
   en: {
-    invalidRequestTitle: 'Invalid Domery authorization request',
+    invalidRequestTitle: 'Invalid authorization request',
     invalidRequestMessage: 'Return to DSH and start the authorization again.',
     callbackNotFoundTitle: 'Authorization callback not found',
     callbackNotFoundMessage: 'Return to DSH and start the authorization again.',
-    expiredTitle: 'Domery authorization request expired',
+    expiredTitle: 'Authorization request expired',
     expiredMessage: 'DSH may have restarted, or a newer authorization was started. Return to DSH and start the authorization again.',
-    incompleteTitle: 'Domery authorization not completed',
+    incompleteTitle: 'Authorization not completed',
     incompleteMessage: 'Authorization was denied or failed. Return to DSH and start again.',
-    missingCodeTitle: 'Invalid Domery authorization request',
+    missingCodeTitle: 'Invalid authorization request',
     missingCodeMessage: 'The callback is missing an authorization code. Return to DSH and start again.',
-    successTitle: 'Domery authorization succeeded',
+    successTitle: 'Authorization succeeded',
     successMessage: 'You can close this page and return to DSH.',
-    failedTitle: 'Domery authorization failed',
+    failedTitle: 'Authorization failed',
     failedMessage: (reason) => `Authorization failed. Return to DSH and try again: ${reason}`,
     returnLink: 'Return to DSH app',
     returnWebLink: 'or open DSH Web in a new tab',
@@ -101,6 +104,8 @@ export interface OAuthPageState {
 export interface DomeryOAuthOptions {
   getOrigin?: () => string | undefined;
   fetchImpl?: typeof fetch;
+  /** 校验 token 是否仍可用；不传时只按 token 文件是否存在判断。 */
+  verifyToken?: (token: string) => Promise<void>;
 }
 
 export interface DomeryOAuth {
@@ -275,7 +280,7 @@ p{margin:0;font-size:13px;line-height:21px;color:#5c6572}
   <p>${escapeHtml(message)}</p>
   ${desktopLink}
   ${webLink}
-  <div class="hint">Domery × DeepSeek Harness</div>
+  <div class="hint">DeepSeek Harness</div>
 </main>
 ${autoClose}
 </body>
@@ -289,6 +294,45 @@ export function createDomeryOAuth(
   const fetchImpl = options.fetchImpl ?? fetch;
   const callbackPath = callbackPathOf(config.oauthRedirectUri.trim());
   let active: OAuthAttempt | undefined;
+  let verification: {
+    token: string;
+    at: number;
+    verdict: 'valid' | 'invalid' | 'unavailable';
+    detail?: string;
+  } | undefined;
+
+  /**
+   * 服务端校验 token，结果缓存 VERIFY_TTL_MS。
+   * 鉴权失败判定为 invalid；网络/超时等判定为 unavailable，不能据此说用户没登录。
+   */
+  async function inspectToken(token: string): Promise<{
+    verdict: 'valid' | 'invalid' | 'unavailable';
+    detail?: string;
+  }> {
+    const verify = options.verifyToken;
+    if (!verify) return { verdict: 'valid' };
+    if (verification && verification.token === token && Date.now() - verification.at < VERIFY_TTL_MS) {
+      return { verdict: verification.verdict, ...(verification.detail ? { detail: verification.detail } : {}) };
+    }
+    let next: typeof verification;
+    try {
+      await verify(token);
+      next = { token, at: Date.now(), verdict: 'valid' };
+    } catch (error) {
+      const kind = error instanceof DomeryApiError ? error.kind : undefined;
+      const detail = error instanceof DomeryApiError
+        ? `${error.kind}: ${error.message}`
+        : error instanceof Error ? error.message : String(error);
+      next = {
+        token,
+        at: Date.now(),
+        verdict: kind === 'auth' ? 'invalid' : 'unavailable',
+        detail,
+      };
+    }
+    verification = next;
+    return { verdict: next.verdict, ...(next.detail ? { detail: next.detail } : {}) };
+  }
 
   function resolveRedirectUri(): string {
     const explicit = config.oauthRedirectUri.trim();
@@ -321,12 +365,12 @@ export function createDomeryOAuth(
         status: 'none',
         authorizeUrl: '',
         redirectUri: '',
-        message: '当前没有进行中的 Domery OAuth 授权，请先调用 oauth_login。',
+        message: '当前没有进行中的授权，请先调用 oauth_login。',
       };
     }
     if ((active.status === 'pending' || active.status === 'exchanging') && active.expiresAt <= Date.now()) {
       active.status = 'expired';
-      active.message = 'Domery OAuth 授权已过期，请重新调用 oauth_login。';
+      active.message = '授权已过期，请重新调用 oauth_login。';
     }
     return {
       status: active.status === 'exchanging' ? 'pending' : active.status,
@@ -452,14 +496,14 @@ export function createDomeryOAuth(
     if (error) {
       active.status = 'failed';
       active.detail = errorDescription || error;
-      active.message = `Domery OAuth 授权失败：${active.detail}`;
+      active.message = `授权失败：${active.detail}`;
       sendHtml(response, 200, text.incompleteTitle, text.incompleteMessage, returnUrl, text.returnLink);
       return;
     }
     if (!code) {
       active.status = 'failed';
       active.detail = 'missing authorization code';
-      active.message = 'Domery OAuth 授权失败：回调缺少 code';
+      active.message = '授权失败：回调缺少 code';
       sendHtml(response, 400, text.missingCodeTitle, text.missingCodeMessage, returnUrl, text.returnLink);
       return;
     }
@@ -468,13 +512,13 @@ export function createDomeryOAuth(
       const accessToken = await exchangeCode(code, active);
       await writeTokenFile(config.tokenFile, accessToken);
       active.status = 'authorized';
-      active.message = 'Domery OAuth 授权成功，token 已保存。';
+      active.message = '授权成功，token 已保存。';
       sendHtml(response, 200, text.successTitle, text.successMessage, returnUrl, text.returnLink, 'success');
     } catch (errorValue) {
       const reason = errorValue instanceof Error ? errorValue.message : String(errorValue);
       active.status = 'failed';
       active.detail = reason;
-      active.message = `Domery OAuth 授权失败：${reason}`;
+      active.message = `授权失败：${reason}`;
       sendHtml(response, 200, text.failedTitle, text.failedMessage(reason), returnUrl, text.returnLink);
     }
   }
@@ -515,7 +559,7 @@ export function createDomeryOAuth(
         createdAt: now,
         expiresAt: now + ATTEMPT_TTL_MS,
         status: 'pending',
-        message: '请在浏览器打开授权页面完成 Domery 授权，然后返回 DSH。',
+        message: '请在浏览器打开授权页面完成授权，然后返回 DSH。',
         locale: attemptLocale,
       };
       return {
@@ -538,7 +582,8 @@ export function createDomeryOAuth(
     async status(): Promise<OAuthPageState> {
       const current = currentResult();
       const token = await readTokenFile(config.tokenFile);
-      const signedIn = token.length > 0 || current.status === 'authorized';
+      // token 文件是唯一事实来源：删掉/换掉 token 后即使本次进程里刚授权成功，也应视为未登录。
+      const signedIn = token.length > 0;
       if (current.status === 'pending') {
         return {
           signedIn,
@@ -549,6 +594,16 @@ export function createDomeryOAuth(
         };
       }
       if (signedIn) {
+        // 启动/打开插件页时校验一次 token 是否真的还能用；失效则按“需重新登录”返回。
+        const verdict = await inspectToken(token);
+        if (verdict.verdict === 'invalid') {
+          return {
+            signedIn: false,
+            status: 'expired',
+            message: '登录已失效，请重新登录。',
+            ...(verdict.detail ? { detail: verdict.detail } : {}),
+          };
+        }
         return { signedIn: true, status: 'signed_in' };
       }
       if (current.status === 'failed' || current.status === 'expired') {

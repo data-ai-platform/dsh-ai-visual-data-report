@@ -78,7 +78,7 @@ test('OAuth2: 授权链接、回调换 token、落盘与等待结果', async () 
       url: `/domery/oauth/callback?code=code-1&state=${encodeURIComponent(state)}`,
     }, response);
     assert.equal(response.status, 200);
-    assert.match(response.body, /Domery 授权成功/);
+    assert.match(response.body, /授权成功/);
     // 优先唤起桌面客户端，同时保留 Web 兜底链接。
     assert.match(response.body, /href="dsh:\/\/open"/);
     assert.match(response.body, /返回 DSH 客户端/);
@@ -205,7 +205,7 @@ test('OAuth2: 插件页登录接口返回状态与授权链接', async () => {
       url: `/domery/oauth/callback?code=code-page&state=${encodeURIComponent(state)}`,
     }, callbackResponse);
     assert.equal(callbackResponse.status, 200);
-    assert.match(callbackResponse.body, /Domery authorization succeeded/);
+    assert.match(callbackResponse.body, /Authorization succeeded/);
 
     const signedIn = await call('check');
     assert.deepEqual(await signedIn.json(), { signedIn: true, status: 'signed_in' });

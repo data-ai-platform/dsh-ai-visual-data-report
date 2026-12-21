@@ -1,4 +1,4 @@
-/** Domery OpenAPI 客户端：单 endpoint POST + action/params，fetch 可注入便于测试。 */
+/** 数据平台 OpenAPI 客户端：单 endpoint POST + action/params，fetch 可注入便于测试。 */
 import { classifyMessage, sslFromReason, type ApiErrorKind } from './fragment.ts';
 
 export interface DomeryClientConfig {

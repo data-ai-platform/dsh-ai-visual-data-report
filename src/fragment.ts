@@ -1,7 +1,7 @@
 /// <reference types="node" />
 
 /**
- * Domery 插件的共享契约层：Node 端、浏览器端、测试三方共用的纯函数。
+ * 数据平台插件的共享契约层：Node 端、浏览器端、测试三方共用的纯函数。
  * 这里不 import 任何 Node 内置模块，保证浏览器沙箱可直接打包。
  */
 
@@ -506,7 +506,7 @@ function fileHasArtifactExtension(file: DomeryWorkspaceFile, extensions: string[
 
 const VIEW_ONLY_ARTIFACT_EXTENSIONS = new Set(['.ppt', '.pptx', '.html', '.htm']);
 
-/** 生成类视觉产物（PPT / HTML）不在插件里提供下载，统一引导到 Domery 查看。 */
+/** 生成类视觉产物（PPT / HTML）不在插件里提供下载，统一引导到数据平台查看。 */
 export function isViewOnlyArtifactName(name: string): boolean {
   return VIEW_ONLY_ARTIFACT_EXTENSIONS.has(artifactExtensionOf(name));
 }

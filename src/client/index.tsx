@@ -147,7 +147,6 @@ function Shell({ title, children }: { title: string; children: ReactNode }) {
     <div style={card}>
       <div style={header}>
         <span style={{ fontWeight: 600 }}>{title}</span>
-        <span style={badge}>Domery</span>
       </div>
       {children}
     </div>
@@ -422,7 +421,7 @@ function MetaBody({
             artifactType: meta.artifactType,
             fileName: meta.fileName,
           })}>{t('artifactPreview')}</button>}
-          {meta.platformUrl && <PlatformButton url={meta.platformUrl} label={t('artifactOpenInDomery')} />}
+          {meta.platformUrl && <PlatformButton url={meta.platformUrl} label={t('artifactOpenInPlatform')} />}
         </div>
         <div style={{ ...muted, marginTop: 6 }}>{t('artifactNoDownloadHint')}</div>
       </div>;
@@ -610,12 +609,25 @@ type PluginConfigSlots = {
   ): () => void;
 };
 
+type PluginActivationSlots = {
+  inject(name: string, callback: () => () => void): () => void;
+  register(
+    options: { name: string; key: string; locale: string },
+    component: (props: {
+      t: Translate;
+      packageName: string;
+      onDismiss: () => void;
+      onOpenDetails: () => void;
+    }) => ReactNode,
+  ): () => void;
+};
+
 const LIST_TAB_ID = 'ai-visual-data-report/list-preview';
 const LIST_TAB_KIND = 'domery-list-preview';
 const LIST_RESOURCE_PREFIX = 'dsh-resource://domery-list/';
 const LIST_STORAGE_PREFIX = 'ai-visual-data-report.list.v1:';
 
-/** 从本轮 Chat 节点里找到最后一次指定类型的 Domery 结果 meta。 */
+/** 从本轮 Chat 节点里找到最后一次指定类型的数据平台结果 meta。 */
 function latestMeta(
   snapshot: ChatSnapshotLike,
   turnNumber: number,
@@ -635,7 +647,7 @@ function latestMeta(
   return undefined;
 }
 
-/** 收集本轮所有指定类型的 Domery 结果 meta（按出现顺序，已按文件名去重）。 */
+/** 收集本轮所有指定类型的数据平台结果 meta（按出现顺序，已按文件名去重）。 */
 function allMetasOfKind(
   snapshot: ChatSnapshotLike,
   turnNumber: number,
@@ -717,7 +729,7 @@ function artifactsOfTurn(
   return items;
 }
 
-/** 回答结束后汇总本轮生成的产物：预览 + 去 Domery，不受工作步骤折叠影响。 */
+/** 回答结束后汇总本轮生成的产物：预览 + 去数据平台，不受工作步骤折叠影响。 */
 function ArtifactsTurnTail({ turn, useChat, openPreview, t }: ArtifactsTailProps) {
   const items = useChat((snapshot) => artifactsOfTurn(snapshot, turn.turn));
   if (items.length === 0) return null;
@@ -738,7 +750,7 @@ function ArtifactsTurnTail({ turn, useChat, openPreview, t }: ArtifactsTailProps
           fileName: meta.fileName,
         })}>{t('artifactPreview')}</button>
         {meta.platformUrl &&
-          <a style={link} href={meta.platformUrl} target="_blank" rel="noreferrer">{t('artifactOpenInDomery')}</a>}
+          <a style={link} href={meta.platformUrl} target="_blank" rel="noreferrer">{t('artifactOpenInPlatform')}</a>}
       </div>
     </div>)}
   </Shell>;
@@ -842,7 +854,7 @@ function ArtifactTabBody({ useTabInfo, t }: SidebarTabProps) {
       <span style={{ fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {target.fileName}
       </span>
-      <a style={outlineButton} href={platformUrl} target="_blank" rel="noreferrer">{t('artifactOpenInDomery')}</a>
+      <a style={outlineButton} href={platformUrl} target="_blank" rel="noreferrer">{t('artifactOpenInPlatform')}</a>
     </div>
     <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
       {state.status === 'loading' && <div style={{ padding: 16, ...muted }}>{t('previewLoading')}</div>}
@@ -850,7 +862,7 @@ function ArtifactTabBody({ useTabInfo, t }: SidebarTabProps) {
       {state.status === 'unavailable' && <div style={{ padding: 16, ...muted }}>
         {t('previewUnavailable')}
         <div style={{ marginTop: 8 }}>
-          <a style={outlineButton} href={platformUrl} target="_blank" rel="noreferrer">{t('artifactOpenInDomery')}</a>
+          <a style={outlineButton} href={platformUrl} target="_blank" rel="noreferrer">{t('artifactOpenInPlatform')}</a>
         </div>
       </div>}
       {state.status === 'html' && <iframe
@@ -1061,17 +1073,23 @@ const DOMERY_ACCOUNT_STYLES = `
 @media(hover:hover){.domery-account-primary:hover:not(:disabled){opacity:.9}}
 `;
 
-/** 插件首页上的 Domery 账号状态与登录按钮。 */
+/** 插件首页上的数据平台账号状态与登录按钮。 */
 function DomeryAccountSettings({
   t,
   getLocaleId,
+  onState,
 }: {
   t: Translate;
   getLocaleId: () => string | undefined;
+  onState?: (state: DomeryLoginState) => void;
 }) {
   const [state, setState] = useState<DomeryLoginState>();
   const [error, setError] = useState<LoginErrorState>();
   const [starting, setStarting] = useState(false);
+
+  useEffect(() => {
+    if (state) onState?.(state);
+  }, [state, onState]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1109,6 +1127,34 @@ function DomeryAccountSettings({
       controller.abort();
     };
   }, [state?.status]);
+
+  // token 可能在别处被删除或替换；窗口回到前台时重新查一次，避免面板一直显示旧状态。
+  useEffect(() => {
+    const controller = new AbortController();
+    const recheck = () => {
+      if (controller.signal.aborted) return;
+      void domeryLoginApi('check', controller.signal)
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          setState(result);
+          setError(undefined);
+        })
+        .catch((reason: unknown) => {
+          if (controller.signal.aborted) return;
+          setError(loginFailureState(reason, 'loginStatusReadError'));
+        });
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') recheck();
+    };
+    window.addEventListener('focus', recheck);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', recheck);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
 
   async function startLogin() {
     const desktop = 'dshDesktop' in window;
@@ -1220,6 +1266,78 @@ function DomeryAccountSettings({
       )}
     </section>
   </>;
+}
+
+/**
+ * 启用插件后的登录引导：复用账号面板的状态与登录按钮，
+ * 已登录时自动收起，未登录时把“登录”摆在用户面前。
+ */
+function DomeryLoginPrompt({
+  t,
+  getLocaleId,
+  onDismiss,
+  packageName,
+}: {
+  t: Translate;
+  getLocaleId: () => string | undefined;
+  onDismiss: () => void;
+  packageName: string;
+}) {
+  const [state, setState] = useState<DomeryLoginState>();
+
+  // 自己先查一次状态：卡片要先拿到结果才能决定显不显示，
+  // 不能只等面板回报（面板没挂载前不会回报）。
+  useEffect(() => {
+    const controller = new AbortController();
+    void domeryLoginApi('check', controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setState(result);
+      })
+      .catch(() => {
+        // 读不到状态时按未登录处理，至少给用户一个登录入口。
+        if (!controller.signal.aborted) setState({ signedIn: false, status: 'signed_out' });
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!state?.signedIn) return;
+    const timer = window.setTimeout(onDismiss, 1000);
+    return () => window.clearTimeout(timer);
+  }, [state?.signedIn, onDismiss]);
+
+  // 检查中不占位；已登录直接收起，避免刚启用就打扰。
+  if (!state || state.signedIn) return null;
+
+  return (
+    <section
+      aria-label={t('loginPromptTitle')}
+      style={{
+        display: 'grid',
+        gap: 10,
+        minWidth: 0,
+        padding: '12px 14px',
+        border: '1px solid var(--dsw-alias-border-l2)',
+        borderRadius: 'var(--dsw-radius-md, 10px)',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-label-primary, inherit)',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        <strong style={{ fontSize: 13, lineHeight: '20px' }}>{t('loginPromptTitle')}</strong>
+        <span style={{ ...muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {packageName}
+        </span>
+        <button type="button" onClick={onDismiss} style={{ ...outlineButton, marginInlineStart: 'auto' }}>
+          {t('loginLater')}
+        </button>
+      </div>
+      <p style={{ margin: 0, fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary, inherit)' }}>
+        {t('loginPromptBody')}
+      </p>
+      <DomeryAccountSettings t={t} getLocaleId={getLocaleId} onState={setState} />
+    </section>
+  );
 }
 
 export function apply(ctx: ClientContext): void {
@@ -1339,11 +1457,32 @@ export function apply(ctx: ClientContext): void {
     ArtifactTabTitle,
   ));
 
+  // 插件页的“数据平台账号”面板是本插件唯一的登录状态入口：Host 的 oauth.status()
+  // 会在启动和面板打开时校验 token，这里不再向 connectorAccounts 注册账号，
+  // 避免同一 package 在 plugins.bundle.config 上出现两个同优先级注册。
   const pluginConfigSlots = ctx.slots as unknown as PluginConfigSlots;
   pluginConfigSlots.inject('plugins.bundle.config', () => pluginConfigSlots.register(
     { name: 'plugins.bundle.config', key: 'dsh-ai-visual-data-report', locale: LOCALE_NAMESPACE },
     (props) => <DomeryAccountSettings
       t={props.t}
+      getLocaleId={() => {
+        try {
+          return locale.getLocale().active;
+        } catch {
+          return undefined;
+        }
+      }}
+    />,
+  ));
+
+  // 从列表或详情页启用插件后，未登录就给出登录入口；已登录会自动收起。
+  const activationSlots = ctx.slots as unknown as PluginActivationSlots;
+  activationSlots.inject('plugins.bundle.activation', () => activationSlots.register(
+    { name: 'plugins.bundle.activation', key: 'dsh-ai-visual-data-report', locale: LOCALE_NAMESPACE },
+    (props) => <DomeryLoginPrompt
+      t={props.t}
+      onDismiss={props.onDismiss}
+      packageName={props.packageName}
       getLocaleId={() => {
         try {
           return locale.getLocale().active;

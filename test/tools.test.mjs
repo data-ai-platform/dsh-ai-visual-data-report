@@ -315,7 +315,7 @@ test('make_*: 英文界面下追加英文指令与英文描述', async () => {
   assert.doesNotMatch(value.text, /请调用 poll/);
 });
 
-test('fetch_artifact: 按结论和类型定位产物，返回 Domery 查看链接且不下载', async () => {
+test('fetch_artifact: 按结论和类型定位产物，返回数据平台查看链接且不下载', async () => {
   await writeFile(tokenFile, 'test-token');
   const files = [
     { name: '旧报告.pptx', type: 'file', isLeaf: true, fileUrl: 'https://files.test/old.pptx' },
@@ -371,7 +371,7 @@ test('fetch_artifact: 按结论和类型定位产物，返回 Domery 查看链�
     assert.equal(calls[0].action, 'workspace_files');
     assert.doesNotMatch(value.text, /files\.test/);
     assert.doesNotMatch(value.text, /请调用 present/);
-    assert.match(value.text, /Domery/);
+    assert.match(value.text, /数据平台/);
   }
 });
 

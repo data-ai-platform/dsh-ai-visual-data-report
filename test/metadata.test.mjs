@@ -15,7 +15,8 @@ test('插件介绍：locale meta、详情文档与动图齐全', () => {
   assert.equal(manifest.files.includes('locale'), true);
   assert.equal(manifest.files.includes('docs'), true);
   assert.equal(manifest.exports['./locale/*.json'], './locale/*.json');
-  assert.match(manifest.description, /HTML.*PPT/);
+  assert.match(manifest.description, /PPT/);
+  assert.match(manifest.description, /HTML/);
 
   for (const [locale, detail] of [['zh', 'docs/DETAIL.zh.md'], ['en', 'docs/DETAIL.md']]) {
     const meta = readJson(`locale/${locale}.json`).meta;

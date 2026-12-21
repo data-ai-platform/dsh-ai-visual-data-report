@@ -99,14 +99,14 @@ test('apply: 11 工具 + 1 SkillProvider + 1 系统提示段落', async () => {
   assert.match(state.sections[0].text, /make_html/);
   assert.match(state.sections[0].text, /make_illustration_report/);
   assert.match(state.sections[0].text, /fetch_artifact/);
-  assert.match(state.sections[0].text, /domery-analysis/);
+  assert.match(state.sections[0].text, /data-analysis/);
 
   assert.equal(state.providers.length, 1);
   const provider = state.providers[0];
   assert.equal(provider.name, 'ai-visual-data-report');
   const candidates = await provider.list({});
   assert.equal(candidates.length, 1);
-  assert.equal(candidates[0].name, 'domery-analysis');
+  assert.equal(candidates[0].name, 'data-analysis');
   assert.equal(candidates[0].source, 'bundled');
   const skill = await provider.get(candidates[0], {});
   assert.match(skill.content, /set_token/);

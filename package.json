@@ -1,7 +1,7 @@
 {
   "name": "dsh-ai-visual-data-report",
-  "version": "1.0.10",
-  "description": "把 Domery 数据分析结论生成 HTML、PPT、插画报告，在 DSH 里直接预览，并引导到 domery.ai 查看/编辑。",
+  "version": "1.0.22",
+  "description": "查数据、做分析，把结论做成 PPT、HTML 和插画报告，快来体验吧",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -56,7 +56,7 @@
         "workspace_files"
       ],
       "skills": [
-        "domery-analysis"
+        "data-analysis"
       ]
     }
   },
