@@ -421,10 +421,14 @@ test('makeDomeryApi: action/params 请求格式与 Bearer 头', async () => {
   await askApi.newConversation({
     content: 'DAU 趋势',
     repo_info: [{ type: 'table_repo', values: ['repo-1'] }],
+    model_id: '13',
+    thinking_enabled: true,
   });
   assert.equal(calls[1].body.action, 'new');
   assert.equal(calls[1].body.params.content, 'DAU 趋势');
   assert.deepEqual(calls[1].body.params.repo_info[0].values, ['repo-1']);
+  assert.equal(calls[1].body.params.model_id, '20210');
+  assert.equal(calls[1].body.params.thinking_enabled, false);
 
   const pollFetch = jsonFetch((body) => {
     calls.push({ body });

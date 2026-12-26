@@ -12,6 +12,7 @@ import {
   type DomeryOAuthStatus,
   type DomeryRepoGroup,
 } from '../fragment.ts';
+import { normalizeReportStyle, REPORT_STYLES } from '../styles.ts';
 import zhLocale from '../../locale/zh.json';
 import enLocale from '../../locale/en.json';
 
@@ -544,7 +545,7 @@ type ChatSnapshotLike = {
   locations: { getTurn(turn: number): readonly string[] };
   nodes: { get(key: string): {
     kind?: string;
-    data?: { root?: { kind?: string; meta?: unknown } };
+    data?: { root?: { kind?: string; name?: string; meta?: unknown } };
   } | undefined };
 };
 
@@ -652,13 +653,16 @@ function allMetasOfKind(
   snapshot: ChatSnapshotLike,
   turnNumber: number,
   kind: DomeryMeta['kind'],
+  toolNames?: readonly string[],
 ): unknown[] {
   const keys = snapshot.locations.getTurn(turnNumber);
   const found: unknown[] = [];
   for (const key of keys) {
     const node = snapshot.nodes.get(key as string);
     if (node?.kind !== 'tool-call') continue;
-    const raw = node.data?.root?.meta;
+    const root = node.data?.root;
+    const raw = root?.meta;
+    if (toolNames && !(root?.name && toolNames.includes(root.name))) continue;
     if (raw !== null && typeof raw === 'object' && (raw as { kind?: unknown }).kind === kind) {
       found.push(raw);
     }
@@ -693,7 +697,11 @@ function ListTurnTail({ turn, useChat, openList, t }: ListTurnTailProps) {
   const reposRaw = useChat((snapshot) => latestMeta(snapshot, turn.turn, 'domery-repos'));
   const oauthRaw = useChat((snapshot) => latestMeta(snapshot, turn.turn, 'domery-oauth'));
   const repos = domeryMetaFrom(reposRaw);
-  const oauth = domeryMetaFrom(oauthRaw);
+  const oauthRawMeta = domeryMetaFrom(oauthRaw);
+  // 只展示本插件自己产出的授权卡片；新插件的 oauth meta（source 不同）不重复渲染。
+  const oauth = oauthRawMeta?.kind === 'domery-oauth' && oauthRawMeta.source === 'ai-html-dashboard'
+    ? undefined
+    : oauthRawMeta;
   if (repos?.kind !== 'domery-repos' && oauth?.kind !== 'domery-oauth') return null;
   return <>
     {repos?.kind === 'domery-repos' && <Shell title={titleFor(repos, t)}>
@@ -715,12 +723,14 @@ function artifactsOfTurn(
   snapshot: ChatSnapshotLike,
   turnNumber: number,
 ): ArtifactMeta[] {
-  const raws = allMetasOfKind(snapshot, turnNumber, 'domery-artifact');
+  const raws = allMetasOfKind(snapshot, turnNumber, 'domery-artifact', ['fetch_artifact']);
   const seen = new Set<string>();
   const items: ArtifactMeta[] = [];
   for (const raw of raws) {
     const meta = domeryMetaFrom(raw);
     if (meta?.kind !== 'domery-artifact') continue;
+    // 只展示本插件自己产出的产物卡片（按工具名 + source 判定）；新插件产出的不在这里重复渲染。
+    if (meta.source && meta.source !== 'ai-visual-data-report') continue;
     const key = `${meta.conversationId}:${meta.fileName}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -784,9 +794,7 @@ type ArtifactPreviewPayload = {
   message?: unknown;
 };
 
-function ArtifactTabBody({ useTabInfo, t }: SidebarTabProps) {
-  const info = useTabInfo();
-  const target = artifactTargetFromTab(info);
+function ArtifactPreviewView({ target, t }: { target: ArtifactPreviewTarget | undefined; t: Translate }) {
   const [state, setState] = useState<ArtifactPreviewState>({ status: 'loading' });
 
   useEffect(() => {
@@ -883,6 +891,10 @@ function ArtifactTabBody({ useTabInfo, t }: SidebarTabProps) {
       </div>}
     </div>
   </div>;
+}
+
+function ArtifactTabBody({ useTabInfo, t }: SidebarTabProps) {
+  return <ArtifactPreviewView target={artifactTargetFromTab(useTabInfo())} t={t} />;
 }
 
 function ArtifactTabTitle({ useTabInfo, t }: SidebarTabProps) {
@@ -1340,6 +1352,355 @@ function DomeryLoginPrompt({
   );
 }
 
+const PANEL_ID = 'ai-visual-data-report';
+const OVERVIEW_TAB = '__overview__';
+const REPORT_STYLE_STORAGE_KEY = 'ai-visual-data-report.report-style.v1';
+
+type StoredArtifact = {
+  conversationId: string;
+  fileName: string;
+  sourcePath: string;
+  platformUrl: string;
+  artifactType: DomeryArtifactType;
+  title: string;
+  createdAt: string;
+};
+
+type MainPanelProps = {
+  t: Translate;
+  usePanelInfo?: <T>(selector: (info: { activePanelId: string | null }) => T) => T;
+};
+
+type MainPanelSlots = {
+  inject(name: string, callback: () => () => void): () => void;
+  register(
+    options: { name: string; key: string; locale: string },
+    component: (props: MainPanelProps) => ReactNode,
+  ): () => void;
+};
+
+type SidebarPanelListSlots = {
+  inject(name: string, callback: () => () => void): () => void;
+  register(
+    options: { name: string; id: string; order?: number; label?: () => string; locale?: string },
+    component: (props: { size: number; active?: boolean }) => ReactNode,
+  ): () => void;
+};
+
+type ComposerInputSlots = {
+  inject(name: string, callback: () => () => void): () => void;
+  register(
+    options: { name: string; id: string; order?: number; locale?: string },
+    component: (props: { t: Translate }) => ReactNode,
+  ): () => void;
+};
+
+function isStoredArtifact(value: unknown): value is StoredArtifact {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.conversationId === 'string' && item.conversationId !== ''
+    && typeof item.fileName === 'string' && item.fileName !== '';
+}
+
+async function fetchStoredArtifacts(signal?: AbortSignal): Promise<StoredArtifact[]> {
+  const response = await fetch('/api/ai-visual-data-report/artifacts', { signal });
+  const payload = await response.json().catch(() => null) as { artifacts?: unknown; message?: unknown } | null;
+  if (!response.ok) {
+    throw new Error(typeof payload?.message === 'string' ? payload.message : `HTTP ${response.status}`);
+  }
+  if (!Array.isArray(payload?.artifacts)) return [];
+  return payload.artifacts.filter(isStoredArtifact).map((item) => ({
+    conversationId: item.conversationId,
+    fileName: item.fileName,
+    sourcePath: typeof item.sourcePath === 'string' ? item.sourcePath : '',
+    platformUrl: typeof item.platformUrl === 'string' ? item.platformUrl : '',
+    artifactType: item.artifactType === 'ppt' || item.artifactType === 'illustration' ? item.artifactType : 'html',
+    title: typeof item.title === 'string' ? item.title : '',
+    createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
+  }));
+}
+
+async function removeStoredArtifact(item: StoredArtifact): Promise<void> {
+  const query = `conversationId=${encodeURIComponent(item.conversationId)}`
+    + `&fileName=${encodeURIComponent(item.fileName)}`;
+  const response = await fetch(`/api/ai-visual-data-report/artifacts?${query}`, { method: 'DELETE' });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as { message?: unknown } | null;
+    throw new Error(typeof payload?.message === 'string' ? payload.message : `HTTP ${response.status}`);
+  }
+}
+
+function formatArtifactTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    return date.toLocaleString();
+  } catch {
+    return value;
+  }
+}
+
+function artifactTabKey(item: StoredArtifact): string {
+  return `${item.conversationId}:${item.fileName}`;
+}
+
+function artifactTitle(item: StoredArtifact): string {
+  return item.title.trim() || item.fileName;
+}
+
+function artifactsTabStyle(isActive: boolean): CSSProperties {
+  return {
+    border: 'none',
+    borderBottom: isActive ? '2px solid var(--dsw-alias-brand-primary)' : '2px solid transparent',
+    borderRadius: 0,
+    background: 'transparent',
+    color: isActive
+      ? 'var(--dsw-alias-label-primary, #1f2329)'
+      : 'var(--dsw-alias-label-secondary, #6b7280)',
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontWeight: isActive ? 600 : 400,
+    lineHeight: '20px',
+    padding: '8px 12px',
+    whiteSpace: 'nowrap',
+    maxWidth: 260,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    flex: 'none',
+  };
+}
+
+/** 左侧「报告产物」面板：顶部「总览 + 每个产物一个 tab」，点开 tab 直接内嵌预览。 */
+function ArtifactsPanel({ t, usePanelInfo }: MainPanelProps) {
+  const active = usePanelInfo ? usePanelInfo((info) => info.activePanelId === PANEL_ID) : true;
+  const [artifacts, setArtifacts] = useState<StoredArtifact[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [activeTab, setActiveTab] = useState<string>(OVERVIEW_TAB);
+
+  useEffect(() => {
+    if (!active) return undefined;
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    void fetchStoredArtifacts(controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return;
+        setArtifacts(list);
+        setLoading(false);
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(reason instanceof Error ? reason.message : String(reason));
+        setLoading(false);
+      });
+    return () => controller.abort();
+  }, [active, reload]);
+
+  // 当前 tab 对应的产物被移除后回到总览。
+  useEffect(() => {
+    if (activeTab !== OVERVIEW_TAB && !artifacts.some((item) => artifactTabKey(item) === activeTab)) {
+      setActiveTab(OVERVIEW_TAB);
+    }
+  }, [artifacts, activeTab]);
+
+  async function remove(item: StoredArtifact) {
+    setError('');
+    try {
+      await removeStoredArtifact(item);
+      setArtifacts((current) => current.filter((entry) =>
+        !(entry.conversationId === item.conversationId && entry.fileName === item.fileName)));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
+  const current = activeTab === OVERVIEW_TAB
+    ? undefined
+    : artifacts.find((item) => artifactTabKey(item) === activeTab);
+
+  return (
+    <div style={{ boxSizing: 'border-box', height: '100%', display: 'flex', flexDirection: 'column', color: 'var(--dsw-alias-label-primary, #1f2329)' }}>
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 2,
+        padding: '8px 14px 0',
+        borderBottom: '1px solid var(--dsw-alias-border-l1)',
+        overflowX: 'auto',
+        flex: 'none',
+      }}>
+        <button
+          type="button"
+          style={artifactsTabStyle(activeTab === OVERVIEW_TAB)}
+          onClick={() => setActiveTab(OVERVIEW_TAB)}
+        >{t('artifactsTabOverview')}</button>
+        {artifacts.map((item) => (
+          <button
+            key={artifactTabKey(item)}
+            type="button"
+            title={artifactTitle(item)}
+            style={artifactsTabStyle(activeTab === artifactTabKey(item))}
+            onClick={() => setActiveTab(artifactTabKey(item))}
+          >{artifactTitle(item)}</button>
+        ))}
+        <button
+          type="button"
+          style={{ ...button, marginInlineStart: 'auto', flex: 'none' }}
+          disabled={loading}
+          onClick={() => setReload((value) => value + 1)}
+        >{loading ? t('artifactsLoading') : t('artifactsRefresh')}</button>
+      </div>
+
+      {current ? (
+        <div style={{ flex: 1, minHeight: 0 }}>
+          <ArtifactPreviewView
+            key={artifactTabKey(current)}
+            target={{
+              conversationId: current.conversationId,
+              artifactType: current.artifactType,
+              fileName: current.fileName,
+            }}
+            t={t}
+          />
+        </div>
+      ) : (
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '24px 32px' }}>
+          <div style={{ maxWidth: 880, margin: '0 auto' }}>
+            <h1 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 600 }}>{t('artifactsPageTitle')}</h1>
+            <div style={{ ...muted, marginBottom: 14 }}>
+              {t('artifactsPageHint')}
+              {artifacts.length > 0 ? ` · ${t('artifactsCount', { total: artifacts.length })}` : ''}
+            </div>
+            {error && <div style={{ ...card, marginBottom: 10, color: 'var(--dsw-alias-state-error-primary, #dc2626)' }}>
+              {t('artifactsLoadError')}: {error}
+            </div>}
+            {!loading && !error && artifacts.length === 0 && <div style={card}>
+              <div style={muted}>{t('artifactsEmpty')}</div>
+            </div>}
+            {artifacts.map((item) => <div key={artifactTabKey(item)} style={{ ...card, marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span style={badge}>{artifactTypeLabel(item.artifactType, t)}</span>
+                <span style={{ fontWeight: 600, wordBreak: 'break-all' }}>{artifactTitle(item)}</span>
+              </div>
+              {item.fileName && <div style={{ ...muted, marginTop: 4 }}>{item.fileName}</div>}
+              {item.sourcePath && item.sourcePath !== item.fileName &&
+                <div style={{ ...mono, ...muted, marginTop: 4 }}>{item.sourcePath}</div>}
+              {item.createdAt && <div style={{ ...muted, marginTop: 4 }}>{formatArtifactTime(item.createdAt)}</div>}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                <button type="button" style={button} onClick={() => setActiveTab(artifactTabKey(item))}>{t('artifactPreview')}</button>
+                {item.platformUrl && <a style={outlineButton} href={item.platformUrl} target="_blank" rel="noreferrer">
+                  {t('artifactOpenInPlatform')}
+                </a>}
+                <button type="button" style={{ ...button, marginInlineStart: 'auto' }} onClick={() => void remove(item)}>
+                  {t('artifactsRemove')}
+                </button>
+              </div>
+            </div>)}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ArtifactsPanelIcon({ size }: { size: number; active?: boolean }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M3 9h18" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M8 16v-3M12 16v-5M16 16v-2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function readStoredReportStyle(): string {
+  try {
+    if (typeof localStorage === 'undefined') return '';
+    return normalizeReportStyle(localStorage.getItem(REPORT_STYLE_STORAGE_KEY));
+  } catch {
+    return '';
+  }
+}
+
+async function reportStyleToHost(style: string): Promise<void> {
+  try {
+    await fetch('/api/ai-visual-data-report/style', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ style }),
+    });
+  } catch {
+    // 上报失败不影响界面；下一次选择会重试。
+  }
+}
+
+/** 聊天输入框工具行里的「报告样式」选择器：选中值会随 make_* 拼进请求。 */
+function ReportStyleSelect({ t }: { t: Translate }) {
+  const [style, setStyle] = useState<string>(readStoredReportStyle);
+
+  useEffect(() => {
+    void reportStyleToHost(style);
+  }, [style]);
+
+  function change(next: string) {
+    const normalized = normalizeReportStyle(next);
+    setStyle(normalized);
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(REPORT_STYLE_STORAGE_KEY, normalized);
+    } catch {
+      // 忽略本地存储失败
+    }
+  }
+
+  return (
+    <label
+      title={t('styleSelectHint')}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 4,
+        height: 24,
+        padding: '0 4px 0 8px',
+        borderRadius: 999,
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        color: 'var(--dsw-alias-label-secondary, #5c6572)',
+        fontSize: 12,
+        lineHeight: '20px',
+        whiteSpace: 'nowrap',
+        flex: 'none',
+      }}
+    >
+      <span>{t('styleLabel')}</span>
+      <select
+        aria-label={t('styleLabel')}
+        title={t('styleSelectHint')}
+        value={style}
+        onChange={(event) => change(event.target.value)}
+        style={{
+          border: 'none',
+          outline: 'none',
+          background: 'transparent',
+          color: 'var(--dsw-alias-label-primary, #1f2329)',
+          fontFamily: 'inherit',
+          fontSize: 12,
+          lineHeight: '20px',
+          cursor: 'pointer',
+          maxWidth: 180,
+        }}
+      >
+        <option value="">{t('styleDefault')}</option>
+        {REPORT_STYLES.map((item) => (
+          <option key={item.id} value={item.id}>{t(item.id)}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function apply(ctx: ClientContext): void {
   const sidebarRight = (ctx as unknown as { sidebarRight: SidebarRightService }).sidebarRight;
   const sidebarRightTabs = (ctx as unknown as { sidebarRightTabs: SidebarRightTabsService }).sidebarRightTabs;
@@ -1455,6 +1816,36 @@ export function apply(ctx: ClientContext): void {
   sidebarSlots.inject('sidebar.right.pane.tab.title', () => sidebarSlots.register(
     { name: 'sidebar.right.pane.tab.title', key: ARTIFACT_TAB_ID, locale: LOCALE_NAMESPACE },
     ArtifactTabTitle,
+  ));
+
+  // 聊天输入框工具行里的报告样式选择器。
+  const composerInputSlots = ctx.slots as unknown as ComposerInputSlots;
+  composerInputSlots.inject('conversation.input.left', () => composerInputSlots.register(
+    {
+      name: 'conversation.input.left',
+      id: 'ai-visual-data-report-report-style',
+      order: 25,
+      locale: LOCALE_NAMESPACE,
+    },
+    (props) => <ReportStyleSelect t={props.t} />,
+  ));
+
+  // 左侧「报告产物」入口 + 中间主面板：列出本插件生成过的报告产物。
+  const mainSlots = ctx.slots as unknown as MainPanelSlots;
+  mainSlots.inject('main', () => mainSlots.register(
+    { name: 'main', key: PANEL_ID, locale: LOCALE_NAMESPACE },
+    (props: MainPanelProps) => <ArtifactsPanel {...props} />,
+  ));
+  const panelListSlots = ctx.slots as unknown as SidebarPanelListSlots;
+  panelListSlots.inject('sidebar.panellist', () => panelListSlots.register(
+    {
+      name: 'sidebar.panellist',
+      id: PANEL_ID,
+      order: 21,
+      locale: LOCALE_NAMESPACE,
+      label: () => boundT('panelLabel'),
+    },
+    ArtifactsPanelIcon,
   ));
 
   // 插件页的“数据平台账号”面板是本插件唯一的登录状态入口：Host 的 oauth.status()

@@ -91,6 +91,8 @@ test('apply: 11 工具 + 1 SkillProvider + 1 系统提示段落', async () => {
   assert.equal(state.sections.length, 1);
   assert.equal(state.sections[0].name, 'tool:domery');
   assert.equal(state.sections[0].order, 117);
+  assert.match(state.sections[0].text, /^## 数据分析\n/);
+  assert.doesNotMatch(state.sections[0].text, /数据分析（数据平台）/);
   assert.match(state.sections[0].text, /list_repos/);
   assert.match(state.sections[0].text, /workspace_files/);
   assert.match(state.sections[0].text, /US Equity Daily Trading Data/);
@@ -243,4 +245,28 @@ test('OAuth 回调在 WebServer 路由认证前被拦截，允许跨站跳转', 
     end() {},
   }, async () => { nextCalled = true; });
   assert.equal(nextCalled, true);
+});
+
+test('报告样式 / 产物路由：style POST 校验并保存，artifacts GET/DELETE 注册', async () => {
+  const { ctx, state } = fakeContextWithWebServices();
+  apply(ctx, config);
+  const styleRoute = state.fetchRoutes.find((route) => route.path === '/api/ai-visual-data-report/style');
+  assert.ok(styleRoute);
+  assert.deepEqual(styleRoute.methods, ['POST']);
+  const artifactsRoute = state.fetchRoutes.find((route) => route.path === '/api/ai-visual-data-report/artifacts');
+  assert.ok(artifactsRoute);
+  assert.deepEqual(artifactsRoute.methods, ['GET', 'DELETE']);
+
+  const post = (body) => styleRoute.fetch(new Request('http://127.0.0.1:63164/api/ai-visual-data-report/style', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  }));
+  const ok = await post({ style: 'styleCyberpunk' });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { style: 'styleCyberpunk' });
+  const cleared = await post({ style: '' });
+  assert.deepEqual(await cleared.json(), { style: '' });
+  const invalid = await post({ style: 'style-unknown' });
+  assert.deepEqual(await invalid.json(), { style: '' });
 });

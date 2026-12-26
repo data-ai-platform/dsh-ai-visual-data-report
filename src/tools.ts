@@ -3,6 +3,8 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { DomeryApiError, makeDomeryApi } from './api.ts';
+import { artifactsFileFor, extractHtmlTitle, fallbackArtifactTitle, hasHtmlExtension, recordArtifact } from './artifacts-store.ts';
+import { normalizeReportStyle, reportStyleLabel } from './styles.ts';
 import type { DomeryConfig } from './config.ts';
 import {
   createDomeryOAuth,
@@ -53,6 +55,8 @@ export function normalizeToolLocale(value: unknown): ToolLocale {
 
 export interface DomeryToolOptions {
   getLocale?: () => ToolLocale;
+  /** 聊天框报告样式选择器当前选中的样式 id；空串表示默认样式。 */
+  getStyle?: () => string;
 }
 
 function asPayload(meta: DomeryMeta): JsonValue {
@@ -159,7 +163,7 @@ function titleFor(meta: DomeryMeta): string {
 }
 
 function oauthLoginText(): string {
-  return '已生成数据平台授权链接。请在下方卡片中点击「打开数据平台授权页面」完成授权，完成后调用 oauth_login_wait 检查登录结果。';
+  return '已生成授权链接。请在下方卡片中点击「打开授权页面」完成授权，完成后调用 oauth_login_wait 检查登录结果。';
 }
 
 function oauthWaitText(result: OAuthLoginResult): string {
@@ -202,6 +206,7 @@ export function domeryTools(
 ): ToolDefinition[] {
   const auth = oauth ?? createDomeryOAuth(config);
   const currentLocale = (): ToolLocale => options.getLocale?.() ?? 'zh';
+  const currentStyle = (): string => normalizeReportStyle(options.getStyle?.() ?? '');
   const buildLocale = currentLocale();
   const apiFor = (
     token: string,
@@ -238,7 +243,7 @@ export function domeryTools(
         `Token 已写入 ${file}（权限 600）。接下来可以调用 list_repos 查看知识库。`,
       );
     },
-    presentCall: () => ({ card: 'generic', title: '数据平台 · 保存 Token', kind: 'other' }),
+    presentCall: () => ({ card: 'generic', title: '保存 Token', kind: 'other' }),
     presentResult: resultPresenter,
   });
 
@@ -260,13 +265,14 @@ export function domeryTools(
           authorizeUrl: result.authorizeUrl,
           message: result.message,
           detail: result.detail ?? '',
+          source: 'ai-visual-data-report',
         };
         return output(meta, oauthLoginText());
       } catch (error) {
         return errorOutput(error, config, 'oauth_login');
       }
     },
-    presentCall: () => ({ card: 'generic', title: '数据平台 · 授权登录', kind: 'other' }),
+    presentCall: () => ({ card: 'generic', title: '授权登录', kind: 'other' }),
     presentResult: resultPresenter,
   });
 
@@ -288,13 +294,14 @@ export function domeryTools(
           authorizeUrl: result.authorizeUrl,
           message: result.message,
           detail: result.detail ?? '',
+          source: 'ai-visual-data-report',
         };
         return output(meta, oauthWaitText(result));
       } catch (error) {
         return errorOutput(error, config, 'oauth_login_wait');
       }
     },
-    presentCall: () => ({ card: 'generic', title: '数据平台 · 检查授权', kind: 'fetch' }),
+    presentCall: () => ({ card: 'generic', title: '检查授权', kind: 'fetch' }),
     presentResult: resultPresenter,
   });
 
@@ -333,7 +340,7 @@ export function domeryTools(
         return errorOutput(error, config, 'list_repos');
       }
     },
-    presentCall: () => ({ card: 'generic', title: '数据平台 · 获取知识库', kind: 'fetch' }),
+    presentCall: () => ({ card: 'generic', title: '获取知识库', kind: 'fetch' }),
     presentResult: resultPresenter,
   });
 
@@ -390,7 +397,7 @@ export function domeryTools(
         return errorOutput(error, config, 'ask');
       }
     },
-    presentCall: (args) => ({ card: 'generic', title: '数据平台 · 发起分析', kind: 'fetch', rawInput: args.question }),
+    presentCall: (args) => ({ card: 'generic', title: '发起分析', kind: 'fetch', rawInput: args.question }),
     presentResult: resultPresenter,
   });
 
@@ -400,7 +407,7 @@ export function domeryTools(
       toolName: 'make_ppt',
       label: { zh: 'PPT', en: 'PPT' },
       requestPhrase: { zh: '已发起 PPT 生成', en: 'PPT generation started' },
-      presentTitle: '数据平台 · 发起 PPT 生成',
+      presentTitle: '发起 PPT 生成',
       instruction: {
         zh: '请使用这个结论生成ppt，并将产物的详细路径写到结论中',
         en: 'Please generate a PPT from this conclusion and write the artifact path into the conclusion.',
@@ -411,7 +418,7 @@ export function domeryTools(
       toolName: 'make_html',
       label: { zh: 'HTML', en: 'HTML' },
       requestPhrase: { zh: '已发起 HTML 生成', en: 'HTML generation started' },
-      presentTitle: '数据平台 · 发起 HTML 生成',
+      presentTitle: '发起 HTML 生成',
       instruction: {
         zh: '请使用这个结论生成html，并将产物的详细路径写到结论中',
         en: 'Please generate an HTML page from this conclusion and write the artifact path into the conclusion.',
@@ -422,13 +429,20 @@ export function domeryTools(
       toolName: 'make_illustration_report',
       label: { zh: '插画报告', en: 'illustration report' },
       requestPhrase: { zh: '已发起插画报告生成', en: 'Illustration report generation started' },
-      presentTitle: '数据平台 · 发起插画报告',
+      presentTitle: '发起插画报告',
       instruction: {
         zh: '请使用这个结论生成插画报告（使用画图工具），并将产物的详细路径写到结论中',
         en: 'Please generate an illustration report from this conclusion (use the drawing tool) and write the artifact path into the conclusion.',
       },
     },
   ] as const;
+
+  /** 聊天框选了报告样式时，把它拼到发给数据平台的指令里。 */
+  const styleInstruction = (style: string, locale: ToolLocale): string => (
+    locale === 'zh'
+      ? `报告样式：${reportStyleLabel(style, 'zh')}。`
+      : `Report style: ${reportStyleLabel(style, 'en')}.`
+  );
 
   const artifactParameters = (locale: ToolLocale) => ({
     conclusion: {
@@ -489,9 +503,11 @@ export function domeryTools(
 
       const alreadyInstructed = conclusion.includes(spec.instruction.zh)
         || conclusion.includes(spec.instruction.en);
-      const content = alreadyInstructed
-        ? conclusion
-        : `${conclusion}\n\n${instruction}`;
+      const style = currentStyle();
+      const parts = [conclusion];
+      if (!alreadyInstructed) parts.push(instruction);
+      if (style) parts.push(styleInstruction(style, locale));
+      const content = parts.join('\n\n');
       try {
         const result = await apiFor(token, exec.signal).newConversation({
           content,
@@ -510,7 +526,8 @@ export function domeryTools(
           platformUrl: link,
           followup: Boolean(sourceConversationId),
         };
-        const text = locale === 'en'
+        const styleNote = style ? ` ${styleInstruction(style, locale)}` : '';
+        const text = (locale === 'en'
           ? `${spec.requestPhrase.en}: conversation_id=${conversationId}${messageId ? `, message_id=${messageId}` : ''}. `
             + `Call poll with conversation_id${messageId ? ' and message_id' : ''} until it finishes, `
             + `then call fetch_artifact with conversation_id, artifact_type="${spec.artifactType}" and the poll conclusion to get the artifact card and the link. `
@@ -518,7 +535,7 @@ export function domeryTools(
           : `${spec.requestPhrase.zh}，conversation_id=${conversationId}${messageId ? `，message_id=${messageId}` : ''}。`
             + `请调用 poll（传入 conversation_id${messageId ? ' 和 message_id' : ''}）等待完成，`
             + `完成后调用 fetch_artifact（传入 conversation_id、artifact_type="${spec.artifactType}" 和 poll 返回的结论）获取产物卡片和数据平台查看链接。`
-            + `不要下载文件，也不要调用 present。平台查看：${link}`;
+            + `不要下载文件，也不要调用 present。平台查看：${link}`) + styleNote;
         return output(meta, text);
       } catch (error) {
         return errorOutput(error, config, spec.toolName);
@@ -619,7 +636,7 @@ export function domeryTools(
         }
       }
     },
-    presentCall: () => ({ card: 'generic', title: '数据平台 · 等待分析结果', kind: 'fetch' }),
+    presentCall: () => ({ card: 'generic', title: '等待分析结果', kind: 'fetch' }),
     presentResult: resultPresenter,
   });
 
@@ -688,18 +705,43 @@ export function domeryTools(
           message: selected.matchedInConclusion
             ? ''
             : '结论中没有直接出现文件名，已使用会话中符合条件的唯一产物。',
+          source: 'ai-visual-data-report',
         };
         const matchNote = selected.matchedInConclusion
           ? ''
           : '\n（结论中没有直接出现文件名，已使用会话中符合条件的唯一产物）';
         const text = `已定位${label}产物：${fileName}\n产物路径：${sourcePath}${matchNote}\n`
           + `请引导用户去数据平台查看/编辑该产物；不要下载文件，也不要调用 present。数据平台查看：${link}`;
+        // 取 HTML 的 <title> 作为便于阅读的报告名；取不到时用文件名兜底。
+        let reportTitle = '';
+        if (file.fileUrl && (hasHtmlExtension(fileName) || hasHtmlExtension(file.path || ''))) {
+          try {
+            const htmlResponse = await fetch(file.fileUrl, { signal: exec.signal });
+            if (htmlResponse.ok) reportTitle = extractHtmlTitle(await htmlResponse.text());
+          } catch {
+            // 标题提取失败不影响工具结果
+          }
+        }
+        if (!reportTitle) reportTitle = fallbackArtifactTitle(fileName);
+        // 记到左侧「报告产物」面板的列表里；记录失败不影响工具结果。
+        try {
+          await recordArtifact(artifactsFileFor(config.tokenFile), {
+            conversationId,
+            fileName,
+            sourcePath,
+            platformUrl: link,
+            artifactType,
+            title: reportTitle,
+          });
+        } catch {
+          // 忽略写入失败
+        }
         return output(meta, text);
       } catch (error) {
         return errorOutput(error, config, 'fetch_artifact');
       }
     },
-    presentCall: () => ({ card: 'generic', title: '数据平台 · 获取产物', kind: 'fetch' }),
+    presentCall: () => ({ card: 'generic', title: '获取产物', kind: 'fetch' }),
     presentResult: resultPresenter,
   });
 
@@ -747,7 +789,7 @@ export function domeryTools(
         return errorOutput(error, config, 'workspace_files');
       }
     },
-    presentCall: () => ({ card: 'generic', title: '数据平台 · 获取会话文件', kind: 'fetch' }),
+    presentCall: () => ({ card: 'generic', title: '获取会话文件', kind: 'fetch' }),
     presentResult: resultPresenter,
   });
 

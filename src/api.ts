@@ -90,6 +90,12 @@ export interface DomeryApi {
   uploadFile(file: UploadFileContent, params?: FileUploadParams): Promise<DomeryResult>;
 }
 
+/** action=new 固定使用的模型参数。 */
+export const NEW_CONVERSATION_FIXED_PARAMS = {
+  model_id: '20210',
+  thinking_enabled: false,
+} as const;
+
 export function makeDomeryApi(
   config: DomeryClientConfig,
   fetchImpl: typeof fetch = fetch,
@@ -195,7 +201,10 @@ export function makeDomeryApi(
 
   return {
     repoList: () => request('repo_list', {}),
-    newConversation: (params) => request('new', params as unknown as Record<string, unknown>),
+    newConversation: (params) => request('new', {
+      ...(params as unknown as Record<string, unknown>),
+      ...NEW_CONVERSATION_FIXED_PARAMS,
+    }),
     listMessages: (conversationId) => request('list', {
       conversation_id: conversationId,
       only_summary: true,

@@ -82,4 +82,48 @@ test('国际化字典：zh / en 键一致且登录状态、卡片文案齐全', 
   }
   assert.match(zh.titleRepos, /\{total\}/);
   assert.match(en.titleRepos, /\{total\}/);
+  assert.equal(zh.viewOnPlatform, '查看 →');
+  assert.equal(en.viewOnPlatform, 'View →');
+  assert.equal(zh.artifactOpenInPlatform, '查看/编辑');
+  assert.equal(en.artifactOpenInPlatform, 'View / edit');
+});
+
+test('报告样式选择器与左侧「报告产物」面板：客户端注册与本地化文案齐全', () => {
+  const source = readFileSync(join(root, 'src/client/index.tsx'), 'utf8');
+  assert.match(source, /name: 'conversation\.input\.left'/, '报告样式选择器必须注册到聊天框输入区');
+  assert.match(source, /id: 'ai-visual-data-report-report-style'/);
+  assert.match(source, /function ReportStyleSelect/);
+  assert.match(source, /REPORT_STYLES\.map/);
+  assert.match(source, /t\(item\.id\)/, '选择器选项文案应跟随界面语言');
+  assert.match(source, /\/api\/ai-visual-data-report\/style/);
+  assert.match(source, /const PANEL_ID = 'ai-visual-data-report'/, '左侧面板 id');
+  assert.match(source, /name: 'main', key: PANEL_ID/, '必须注册左侧面板对应的主面板');
+  assert.match(source, /name: 'sidebar\.panellist',[\s\S]*?id: PANEL_ID/, '必须注册左侧栏入口');
+  assert.match(source, /function ArtifactsPanelIcon[\s\S]*?<svg[\s\S]*?<\/svg>/, '左侧栏入口必须有图标');
+  assert.match(source, /ArtifactPreviewView/, '面板内预览应复用 ArtifactPreviewView');
+  assert.match(source, /t\('artifactsTabOverview'\)/, '面板顶部必须有「总览」tab');
+  assert.match(source, /setActiveTab\(artifactTabKey\(item\)\)/, '每个产物应有自己的 tab，点击直接预览');
+  assert.match(source, /\/api\/ai-visual-data-report\/artifacts/, '面板读取产物列表接口');
+
+  const zh = readJson('locale/zh.json').messages;
+  const en = readJson('locale/en.json').messages;
+  const pairs = [
+    ['styleTechBlue', '科技蓝风', 'Tech Blue'],
+    ['styleAcademicReport', '学术报告风', 'Academic Report'],
+    ['styleBlackGoldBusiness', '黑金商务风', 'Black Gold Business'],
+    ['styleDataDashboard', '数据看板风', 'Data Dashboard'],
+    ['styleComic', '漫画风', 'Comic'],
+    ['styleIvoryBusiness', '象牙白商务风', 'Ivory Business'],
+    ['styleCyberpunk', '赛博朋克风', 'Cyberpunk'],
+  ];
+  for (const [id, zhLabel, enLabel] of pairs) {
+    assert.equal(zh[id], zhLabel, id);
+    assert.equal(en[id], enLabel, id);
+  }
+  for (const key of ['panelLabel', 'artifactsPageTitle', 'artifactsRefresh', 'artifactsLoading', 'artifactsEmpty',
+    'artifactsLoadError', 'artifactsRemove', 'artifactsCount', 'artifactsTabOverview', 'styleLabel', 'styleDefault', 'styleSelectHint']) {
+    assert.ok(zh[key], `zh.${key}`);
+    assert.ok(en[key], `en.${key}`);
+  }
+  assert.equal(zh.panelLabel, '报告产物');
 });

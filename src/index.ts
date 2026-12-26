@@ -9,6 +9,8 @@ import {
   handleDomeryArtifactPreviewApi,
   type OfficeKitLike,
 } from './artifact-preview.ts';
+import { handleDomeryArtifactsApi } from './artifacts-store.ts';
+import { normalizeReportStyle } from './styles.ts';
 import { domerySkillProvider } from './skill.ts';
 import { domeryTools, normalizeToolLocale, type ToolLocale } from './tools.ts';
 
@@ -17,12 +19,13 @@ export const name = 'ai-visual-data-report';
 export const inject = ['tools', 'skills', 'systemPrompt'];
 
 
-const PROMPT = `## 数据分析（数据平台）
+const PROMPT = `## 数据分析
 用户询问业务数据、指标（DAU/MAU/留存/转化/GMV）、趋势、归因、数据洞察、知识库或提到数据平台、查数据、跑数时：
 先调用 list_repos 选知识库，再 ask 发起分析，最后 poll 取回 Markdown 结论，按 data-analysis 技能的规范组织回答并附平台链接。
 用户要分析美股 / 股票行情 / 交易数据时，优先使用默认安装的美股知识库「US Equity Daily Trading Data」（知识项「US Equities Adjusted Daily Quotes (EOD)」，广场分组）：先调用 list_repos 找到它（可传 keyword "US Equity"），推荐后直接用 ask 发起分析，不要因为用户没有自建知识库就拒绝或让用户先建库。
 用户要非生成类的分析产物（图表、Excel 等）时，调用 workspace_files 获取最新下载链接；PPT、HTML、插画报告等生成产物不要下载，统一引导到数据平台查看。
 用户要把分析结论做成 PPT / HTML / 插画报告时：按类型调用 make_ppt / make_html / make_illustration_report，传入 conclusion（如有原分析会话可同时传入 conversation_id）；然后调用 poll（传入返回的 conversation_id 和 message_id）等待完成；完成后调用 fetch_artifact，传入 conversation_id、artifact_type 和 poll 返回的结论，定位产物并取得数据平台查看链接；最后把用户引导到数据平台查看/编辑产物。不要在插件里下载文件，不要调用 present，也不要提供 fileUrl 或下载链接。HTML / 插画报告生成可能需要几分钟，poll 返回 pending 或 timeout 时继续调用。插画报告会在结论后追加「请使用这个结论生成插画报告（使用画图工具），并将产物的详细路径写到结论中」；界面语言为英文时，追加的指令和工具描述自动切换为英文。
+聊天输入框里的「报告样式」选择器由插件自动把选中的样式（如 科技蓝风、学术报告风 等）拼进 make_ppt / make_html / make_illustration_report 的请求，无需在 conclusion 里重复样式，也不要改写用户选定的样式。
 没有登录或鉴权失败时，调用 oauth_login 发起 OAuth2 授权，授权按钮由卡片展示，不要向用户展开回调地址或链接参数，并在本轮结束；用户完成授权后调用 oauth_login_wait 检查结果。用户直接给出 token 时调用 set_token 保存。`;
 
 type GetService = (name: string) => unknown;
@@ -77,10 +80,15 @@ export function apply(ctx: Context, config: DomeryConfig): void {
   void oauth.status().catch(() => undefined);
   // 工具描述与插入的指令跟随 DSH 界面语言；客户端把当前语言上报后按需重建工具。
   let activeLocale: ToolLocale = 'zh';
+  // 聊天框报告样式选择器上报的当前样式；空串表示默认样式。
+  let activeStyle = '';
   let toolDisposers: (() => void)[] = [];
   const registerTools = (): void => {
     for (const dispose of toolDisposers) dispose();
-    toolDisposers = domeryTools(config, oauth, { getLocale: () => activeLocale })
+    toolDisposers = domeryTools(config, oauth, {
+      getLocale: () => activeLocale,
+      getStyle: () => activeStyle,
+    })
       .map((tool) => ctx.tools.register(tool));
   };
   const setLocale = (value: unknown): ToolLocale => {
@@ -191,6 +199,35 @@ export function apply(ctx: Context, config: DomeryConfig): void {
         });
         return () => { void dispose(); };
       }, 'ai-visual-data-report.locale-api');
+
+      scoped.effect(() => {
+        const dispose = scoped.connection.fetch.register({
+          path: '/api/ai-visual-data-report/style',
+          methods: ['POST'],
+          requestBody: 'buffered',
+          // 聊天框报告样式选择器上报当前样式，下一次 make_* 会把它拼进请求。
+          fetch: async (request) => {
+            const body = await request.json().catch(() => null) as { style?: unknown } | null;
+            activeStyle = normalizeReportStyle(body?.style);
+            return new Response(JSON.stringify({ style: activeStyle }), {
+              status: 200,
+              headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+            });
+          },
+        });
+        return () => { void dispose(); };
+      }, 'ai-visual-data-report.style-api');
+
+      scoped.effect(() => {
+        const dispose = scoped.connection.fetch.register({
+          path: '/api/ai-visual-data-report/artifacts',
+          methods: ['GET', 'DELETE'],
+          requestBody: 'buffered',
+          // 左侧「报告产物」面板读取/移除已生成的产物记录。
+          fetch: (request) => handleDomeryArtifactsApi(config.tokenFile, request),
+        });
+        return () => { void dispose(); };
+      }, 'ai-visual-data-report.artifacts-api');
 
       scoped.effect(() => {
         const dispose = scoped.connection.fetch.register({
