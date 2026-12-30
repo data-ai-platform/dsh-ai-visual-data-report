@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import type { DomeryArtifactType } from './fragment.ts';
+import { platformUrl, type DomeryArtifactType } from './fragment.ts';
 
 /** 一条已生成报告产物的记录（用于左侧「报告产物」面板展示）。 */
 export interface StoredArtifact {
@@ -150,8 +150,16 @@ function jsonResponse(status: number, body: unknown): Response {
 export async function handleDomeryArtifactsApi(
   tokenFile: string,
   request: Request,
+  platformUrlPrefix = '',
 ): Promise<Response> {
   const file = artifactsFileFor(tokenFile);
+  const withCurrentPlatformUrl = (artifacts: StoredArtifact[]): StoredArtifact[] => {
+    if (!platformUrlPrefix) return artifacts;
+    return artifacts.map((artifact) => ({
+      ...artifact,
+      platformUrl: platformUrl(platformUrlPrefix, artifact.conversationId),
+    }));
+  };
   try {
     if (request.method === 'DELETE') {
       const query = new URL(request.url).searchParams;
@@ -160,10 +168,10 @@ export async function handleDomeryArtifactsApi(
       if (!conversationId || !fileName) {
         return jsonResponse(400, { error: 'invalid_request', message: '缺少会话 ID 或文件名。' });
       }
-      const artifacts = await removeArtifact(file, conversationId, fileName);
+      const artifacts = withCurrentPlatformUrl(await removeArtifact(file, conversationId, fileName));
       return jsonResponse(200, { artifacts });
     }
-    return jsonResponse(200, { artifacts: await readStoredArtifacts(file) });
+    return jsonResponse(200, { artifacts: withCurrentPlatformUrl(await readStoredArtifacts(file)) });
   } catch (error) {
     return jsonResponse(500, {
       error: 'artifacts_failed',
