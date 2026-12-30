@@ -1,6 +1,6 @@
 {
   "name": "dsh-ai-visual-data-report",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "查数据、做分析，把结论做成 PPT、HTML 和插画报告，快来体验吧",
   "icon": "assets/axirow-icon.png",
   "repository": {
