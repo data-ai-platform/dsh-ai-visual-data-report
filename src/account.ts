@@ -1,6 +1,6 @@
 /**
- * 数据平台 token 校验：启动与插件页状态检查共用同一份校验逻辑。
- * 只判断 token 是否还能调通数据平台，不保存状态、不注册 UI。
+ * Axirow token 校验：启动与插件页状态检查共用同一份校验逻辑。
+ * 只判断 token 是否还能调通Axirow，不保存状态、不注册 UI。
  */
 import { makeDomeryApi } from './api.ts';
 import type { DomeryConfig } from './config.ts';

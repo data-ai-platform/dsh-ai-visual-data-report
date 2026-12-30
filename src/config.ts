@@ -24,6 +24,11 @@ export const Config = z.object({
   knowledgeUrl: z.string().default(KNOWLEDGE_PAGE_URL),
   platformUrlPrefix: z.string().default(PLATFORM_URL_PREFIX),
   tokenFile: z.string().default('~/.dsh/ai-visual-data-report/token'),
+  sharedTokenFile: z.string().default('~/.dsh/ai-shared/token'),
+  tokenFallbackFiles: z.array(z.string()).default([
+    '~/.dsh/ai-dashboard/token',
+    '~/.dsh/ai-html-dashboard/token',
+  ]),
   pollIntervalMs: z.number().default(5000),
   // 一次 poll 最长等待 30 分钟；PPT / HTML / 插画报告在高峰期可能超过 10 分钟。
   maxWaitMs: z.number().default(1800000),
@@ -46,6 +51,8 @@ export interface DomeryConfig {
   knowledgeUrl: string;
   platformUrlPrefix: string;
   tokenFile: string;
+  sharedTokenFile?: string;
+  tokenFallbackFiles?: string[];
   pollIntervalMs: number;
   maxWaitMs: number;
   requestTimeoutMs: number;

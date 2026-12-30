@@ -10,7 +10,7 @@ const PROVIDER_NAME = 'ai-visual-data-report';
 const SKILL_NAME = 'data-analysis';
 const INVOCATION = { modelInvocable: true, userInvocable: true } as const;
 
-const DESCRIPTION = '用户要查数据、分析数据、跑数、查知识库、分析美股 / 股票行情 / 交易数据，或问 DAU/MAU/留存/转化/GMV/趋势/归因等指标，或提到数据平台、会话产物文件，或要把分析结论生成 PPT / HTML / 插画报告时使用：按「列知识库 → 推荐确认 → 发起分析 → 轮询 → 展示 Markdown 结论」执行。';
+const DESCRIPTION = '用户要查数据、分析数据、跑数、查知识库、分析美股 / 股票行情 / 交易数据，或问 DAU/MAU/留存/转化/GMV/趋势/归因等指标，或提到Axirow、会话产物文件，或要把分析结论生成 PPT / HTML / 插画报告时使用：按「列知识库 → 推荐确认 → 发起分析 → 轮询 → 展示 Markdown 结论」执行。';
 
 const CANDIDATES: SkillCandidate[] = [{
   name: SKILL_NAME,
@@ -28,7 +28,7 @@ const BODY = `# 数据分析
 
 ## 报告样式
 
-聊天输入框工具行里的「报告样式」选择器提供：科技蓝风、学术报告风、黑金商务风、数据看板风、漫画风、象牙白商务风、赛博朋克风（默认不指定）。用户选中后，插件会把它拼进 \`make_ppt\` / \`make_html\` / \`make_illustration_report\` 发给数据平台的指令里（如「报告样式：科技蓝风。」）；你不需要自己再拼，也不要在 \`conclusion\` 里改写样式。
+聊天输入框工具行里的「报告样式」选择器提供：科技蓝风、学术报告风、黑金商务风、数据看板风、漫画风、象牙白商务风、赛博朋克风（默认不指定）。用户选中后，插件会把它拼进 \`make_ppt\` / \`make_html\` / \`make_illustration_report\` 发给Axirow的指令里（如「报告样式：科技蓝风。」）；你不需要自己再拼，也不要在 \`conclusion\` 里改写样式。
 
 ## 工作流
 
@@ -56,16 +56,16 @@ const BODY = `# 数据分析
 调用 \`ask\`：\`question\` 保持用户原意，\`repo_ids\` / \`item_ids\` 用第 2 步确认的 ID。返回 \`conversation_id\` 后告诉用户：
 
 \`\`\`
-💡 你也可以在数据平台直接查看分析过程和结果：
+💡 你也可以在Axirow直接查看分析过程和结果：
 ${PLATFORM_URL_PREFIX}<conversation_id>
 \`\`\`
 
 ### 4. 轮询结果
 调用 \`poll\` 并传入 \`conversation_id\`；如果工具返回了 \`message_id\`，一并传入。工具按配置的间隔轮询，直到对应的 system 消息 \`status == 0\`。
-单次 \`poll\` 默认最长等待 30 分钟；返回 \`pending\` 或 \`timeout\` 时再次调用 \`poll\` 继续等待，并把平台链接一并给用户。
+单次 \`poll\` 默认最长等待 30 分钟；返回 \`pending\` 或 \`timeout\` 时再次调用 \`poll\` 继续等待，并把Axirow链接一并给用户。
 
 ### 5. 展示结论
-\`poll\` 返回的 \`content\` 是 Markdown，直接作为结论展示。回答严格依据工具返回的数值与口径，附平台查看链接。
+\`poll\` 返回的 \`content\` 是 Markdown，直接作为结论展示。回答严格依据工具返回的数值与口径，附Axirow查看链接。
 
 ### 6. 多轮追问
 复用同一个 \`conversation_id\`，回到第 3 步传入新问题即可。
@@ -83,13 +83,13 @@ ${PLATFORM_URL_PREFIX}<conversation_id>
 
 1. 调用对应 make 工具，\`conclusion\` 传分析结论正文；如有原分析会话，同时传 \`conversation_id\`（在原会话里追问）；需要关联知识库时可选传 \`repo_ids\` / \`item_ids\`。工具会在结论后追加对应指令并调用 \`new\`：PPT / HTML 追加「请使用这个结论生成ppt|html，并将产物的详细路径写到结论中」，插画报告追加「请使用这个结论生成插画报告（使用画图工具），并将产物的详细路径写到结论中」。DSH 界面是英文时，追加的指令与工具描述自动切换为英文。
 2. 工具返回 \`conversation_id\` 和 \`message_id\` 后，调用 \`poll\`，传入 \`conversation_id\` 和 \`message_id\`，直到生成完成。HTML / 插画报告可能耗时数分钟，\`pending\` / \`timeout\` 时继续轮询。
-3. 调用 \`fetch_artifact\`，传入 \`conversation_id\`、\`artifact_type\` 和 \`poll\` 返回的结论。它会调用 \`workspace_files\`，按结论中的产物路径定位产物，返回产物卡片和数据平台查看链接。
-4. 把用户引导到数据平台查看/编辑该产物；不要下载文件，不要调用 \`present\`，也不要把 \`workspace_files\` 的预签名链接提供给用户。
+3. 调用 \`fetch_artifact\`，传入 \`conversation_id\`、\`artifact_type\` 和 \`poll\` 返回的结论。它会调用 \`workspace_files\`，按结论中的产物路径定位产物，返回产物卡片和Axirow查看链接。
+4. 把用户引导到Axirow查看/编辑该产物；不要下载文件，不要调用 \`present\`，也不要把 \`workspace_files\` 的预签名链接提供给用户。
 
 不要把结论直接当普通分析发出去，也不要跳过 \`fetch_artifact\`；生成是异步的，必须等待 \`poll\` 完成。
 
 ### 会话产物文件
-分析完成后，用户要图表、Excel 等其他产物文件时，调用 \`workspace_files\` 并传入 \`conversation_id\`。返回文件路径与预签名下载链接；链接默认 20 分钟有效，每次提供给用户前重新调用获取最新链接，不要缓存旧链接。PPT / HTML / 插画报告等生成产物不要下载，使用上面的生成流程和 \`fetch_artifact\` 引导到数据平台查看。
+分析完成后，用户要图表、Excel 等其他产物文件时，调用 \`workspace_files\` 并传入 \`conversation_id\`。返回文件路径与预签名下载链接；链接默认 20 分钟有效，每次提供给用户前重新调用获取最新链接，不要缓存旧链接。PPT / HTML / 插画报告等生成产物不要下载，使用上面的生成流程和 \`fetch_artifact\` 引导到Axirow查看。
 
 ## Token 流程
 

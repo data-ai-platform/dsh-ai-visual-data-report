@@ -342,7 +342,7 @@ test('make_*: 英文界面下追加英文指令与英文描述', async () => {
   assert.doesNotMatch(value.text, /请调用 poll/);
 });
 
-test('fetch_artifact: 按结论和类型定位产物，返回数据平台查看链接且不下载', async () => {
+test('fetch_artifact: 按结论和类型定位产物，返回Axirow查看链接且不下载', async () => {
   await writeFile(tokenFile, 'test-token');
   const files = [
     { name: '旧报告.pptx', type: 'file', isLeaf: true, fileUrl: 'https://files.test/old.pptx' },
@@ -404,7 +404,7 @@ test('fetch_artifact: 按结论和类型定位产物，返回数据平台查看�
     assert.equal(calls[0].action, 'workspace_files');
     assert.doesNotMatch(value.text, /files\.test/);
     assert.doesNotMatch(value.text, /请调用 present/);
-    assert.match(value.text, /数据平台/);
+    assert.match(value.text, /Axirow/);
   }
   // 成功定位的产物会登记到左侧「报告产物」面板的数据源里，HTML 类取页面 <title> 作为报告名。
   const { artifactsFileFor, readStoredArtifacts } = await import('../src/artifacts-store.ts');

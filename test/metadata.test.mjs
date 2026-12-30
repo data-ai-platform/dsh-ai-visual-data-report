@@ -10,6 +10,15 @@ function readJson(path) {
   return JSON.parse(readFileSync(join(root, path), 'utf8'));
 }
 
+test('插件市场图标：package.json icon 指向统一的 axirow-icon.png', () => {
+  const manifest = readJson('package.json');
+  assert.equal(manifest.icon, 'assets/axirow-icon.png');
+  assert.ok(manifest.files.includes('assets'));
+  const icon = readFileSync(join(root, manifest.icon));
+  assert.ok(icon.byteLength > 0 && icon.byteLength <= 256 * 1024);
+  assert.deepEqual([...icon.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+});
+
 test('插件介绍：locale meta、详情文档与动图齐全', () => {
   const manifest = readJson('package.json');
   assert.equal(manifest.files.includes('locale'), true);
@@ -82,10 +91,10 @@ test('国际化字典：zh / en 键一致且登录状态、卡片文案齐全', 
   }
   assert.match(zh.titleRepos, /\{total\}/);
   assert.match(en.titleRepos, /\{total\}/);
-  assert.equal(zh.viewOnPlatform, '查看 →');
-  assert.equal(en.viewOnPlatform, 'View →');
-  assert.equal(zh.artifactOpenInPlatform, '查看/编辑');
-  assert.equal(en.artifactOpenInPlatform, 'View / edit');
+  assert.equal(zh.viewOnPlatform, '去Axirow查看/编辑');
+  assert.equal(en.viewOnPlatform, 'View / edit on Axirow');
+  assert.equal(zh.artifactOpenInPlatform, '去Axirow查看/编辑');
+  assert.equal(en.artifactOpenInPlatform, 'View / edit on Axirow');
 });
 
 test('报告样式选择器与左侧「报告产物」面板：客户端注册与本地化文案齐全', () => {
@@ -126,4 +135,42 @@ test('报告样式选择器与左侧「报告产物」面板：客户端注册�
     assert.ok(en[key], `en.${key}`);
   }
   assert.equal(zh.panelLabel, '报告产物');
+});
+
+test('数据语义库页与共享看板：独立安装提供两个入口，dashboard 存在时共用入口并嵌入看板', () => {
+  const source = readFileSync(join(root, 'src/client/index.tsx'), 'utf8');
+  const host = readFileSync(join(root, 'src/index.ts'), 'utf8');
+  const panel = readFileSync(join(root, 'src/client/skills-panel.tsx'), 'utf8');
+  assert.match(source, /from '\.\/skills-panel\.tsx'/);
+  assert.match(source, /function SemanticAssetsPage/);
+  assert.match(source, /const SEMANTIC_PANEL_ID = 'ai-visual-data-report-semantic'/);
+  assert.match(source, /const DASHBOARD_VISUAL_REPORT_SLOT = 'ai-dashboard\.dashboards\.visual-report'/);
+  assert.match(source, /const DASHBOARD_SHARED_STYLE_SLOT = 'ai-dashboard\.dashboards\.shared-style'/);
+  assert.match(source, /const SHARED_REPORT_STYLE_STORAGE_KEY = 'ai-dashboard\.report-style\.v1'/);
+  assert.match(source, /onGoConversation=\{openConversationWithSemanticRepo\}/);
+  assert.match(source, /onAskRecommended=\{openConversationWithRecommendedQuestion\}/);
+  assert.match(source, /const startStandalone = \(\): void => \{[\s\S]*?id: SEMANTIC_PANEL_ID[\s\S]*?id: PANEL_ID/);
+  assert.match(source, /composerInputSlots\.inject\('conversation\.input\.left'/);
+  assert.match(source, /pluginSlots\.inject\(DASHBOARD_VISUAL_REPORT_SLOT/);
+  assert.match(source, /pluginSlots\.inject\(DASHBOARD_SHARED_STYLE_SLOT/);
+  assert.match(source, /void reportStyleToHost\(readSharedReportStyle\(\)\)/);
+  assert.match(source, /if \(!sharedActive\) startStandalone\(\)/);
+  assert.match(source, /if \(!styleSyncActive\) startStyleSelector\(\)/);
+  assert.match(panel, /export function SkillsPanel/);
+  assert.match(panel, /\/api\/ai-visual-data-report\/skills\/\$\{path\}/);
+  assert.match(panel, /\/api\/ai-visual-data-report\/oauth\/login/);
+  assert.match(host, /createSkillsApiHandler/);
+  assert.match(host, /route\.path/);
+  assert.match(host, /ai-visual-data-report\.skills-/);
+  const zh = readJson('locale/zh.json').messages;
+  const en = readJson('locale/en.json').messages;
+  for (const key of [
+    'semanticPanelLabel', 'tabRepos', 'tabConnections', 'tabKnowledge', 'repoGoConversation',
+    'recommendedQuestionsButton', 'recommendedQuestionsHint', 'knowledgeUploadButton',
+  ]) {
+    assert.equal(typeof zh[key], 'string', key);
+    assert.equal(typeof en[key], 'string', key);
+  }
+  assert.equal(zh.semanticPanelLabel, '数据语义库');
+  assert.match(zh.recommendedQuestionsHint, /数据分析/);
 });

@@ -6,6 +6,7 @@ import { DomeryApiError, makeDomeryApi } from './api.ts';
 import { artifactsFileFor, extractHtmlTitle, fallbackArtifactTitle, hasHtmlExtension, recordArtifact } from './artifacts-store.ts';
 import { normalizeReportStyle, reportStyleLabel } from './styles.ts';
 import type { DomeryConfig } from './config.ts';
+import { readBestToken } from './token-store.ts';
 import {
   createDomeryOAuth,
   type DomeryOAuth,
@@ -74,11 +75,7 @@ function expandHome(path: string): string {
 }
 
 async function readToken(config: DomeryConfig): Promise<string> {
-  try {
-    return (await readFile(expandHome(config.tokenFile), 'utf8')).trim();
-  } catch {
-    return '';
-  }
+  return readBestToken(config);
 }
 
 function noToken(config: DomeryConfig): ToolValue {
@@ -154,11 +151,11 @@ function titleFor(meta: DomeryMeta): string {
       return `${ARTIFACT_LABELS[meta.artifactType]} · 已发起`;
     case 'domery-artifact':
       return `${ARTIFACT_LABELS[meta.artifactType]} · ${meta.fileName || '产物'}`;
-    case 'domery-files': return `数据平台会话文件 · ${meta.total} 个`;
-    case 'domery-upload': return `数据平台上传 · ${meta.name || meta.fileName}`;
-    case 'domery-datasource': return `数据平台数据源注册 · 成功 ${meta.successCount} / 失败 ${meta.failCount}`;
-    case 'domery-poll': return `数据平台结果 · ${meta.status}`;
-    case 'domery-error': return `数据平台 · ${meta.tool} 调用失败`;
+    case 'domery-files': return `Axirow会话文件 · ${meta.total} 个`;
+    case 'domery-upload': return `Axirow上传 · ${meta.name || meta.fileName}`;
+    case 'domery-datasource': return `Axirow数据源注册 · 成功 ${meta.successCount} / 失败 ${meta.failCount}`;
+    case 'domery-poll': return `Axirow结果 · ${meta.status}`;
+    case 'domery-error': return `Axirow · ${meta.tool} 调用失败`;
   }
 }
 
@@ -169,15 +166,15 @@ function oauthLoginText(): string {
 function oauthWaitText(result: OAuthLoginResult): string {
   switch (result.status) {
     case 'authorized':
-      return '数据平台授权成功，token 已保存。可以继续调用数据平台工具。';
+      return 'Axirow授权成功，token 已保存。可以继续调用Axirow工具。';
     case 'pending':
-      return '授权尚未完成。请让用户点击卡片中的「打开数据平台授权页面」完成授权，然后再调用 oauth_login_wait。';
+      return '授权尚未完成。请让用户点击卡片中的「打开Axirow授权页面」完成授权，然后再调用 oauth_login_wait。';
     case 'failed':
-      return `数据平台授权失败：${result.message}。请重新调用 oauth_login 发起授权。`;
+      return `Axirow授权失败：${result.message}。请重新调用 oauth_login 发起授权。`;
     case 'expired':
-      return '数据平台授权已过期，请重新调用 oauth_login 发起授权。';
+      return 'Axirow授权已过期，请重新调用 oauth_login 发起授权。';
     default:
-      return '当前没有进行中的数据平台授权，请先调用 oauth_login。';
+      return '当前没有进行中的Axirow授权，请先调用 oauth_login。';
   }
 }
 
@@ -222,9 +219,9 @@ export function domeryTools(
 
   const setToken = defineTool({
     name: 'set_token',
-    description: '保存数据平台 token。用户从数据平台 Token 页面复制 token 并交给助手时调用；后续所有数据平台工具都从该文件读取 token。参数 token 为用户给出的原始 token 字符串。',
+    description: '保存Axirow token。用户从Axirow Token 页面复制 token 并交给助手时调用；后续所有Axirow工具都从该文件读取 token。参数 token 为用户给出的原始 token 字符串。',
     parameters: {
-      token: { type: 'string', required: true, description: '用户从数据平台 Token 页面复制的 token' },
+      token: { type: 'string', required: true, description: '用户从Axirow Token 页面复制的 token' },
     },
     output: {
       schema: OUTPUT_SCHEMA,
@@ -249,7 +246,7 @@ export function domeryTools(
 
   const oauthLogin = defineTool({
     name: 'oauth_login',
-    description: '发起数据平台授权登录（公开客户端 + PKCE）。授权链接显示在卡片中；没有 token 或鉴权失败时调用。让用户在浏览器完成授权，再调用 oauth_login_wait 获取结果。',
+    description: '发起Axirow授权登录（公开客户端 + PKCE）。授权链接显示在卡片中；没有 token 或鉴权失败时调用。让用户在浏览器完成授权，再调用 oauth_login_wait 获取结果。',
     parameters: {},
     output: {
       schema: OUTPUT_SCHEMA,
@@ -278,7 +275,7 @@ export function domeryTools(
 
   const oauthLoginWait = defineTool({
     name: 'oauth_login_wait',
-    description: '等待并检查数据平台授权结果。用户完成浏览器授权后调用；授权成功会保存 token，随后可以继续调用其他数据平台工具。',
+    description: '等待并检查Axirow授权结果。用户完成浏览器授权后调用；授权成功会保存 token，随后可以继续调用其他Axirow工具。',
     parameters: {},
     output: {
       schema: OUTPUT_SCHEMA,
@@ -307,7 +304,7 @@ export function domeryTools(
 
   const listRepos = defineTool({
     name: 'list_repos',
-    description: '获取数据平台知识库与知识项列表（自有 / 共享 / 广场），返回带 repo_id / item_id 的候选清单。用户要查数据、查知识库、选数据源时先调用；知识库很多时传 keyword 按名称或 ID 缩小范围。默认已为每个用户安装美股知识库「US Equity Daily Trading Data」（知识项「US Equities Adjusted Daily Quotes (EOD)」），用户要分析美股 / 股票行情 / 交易数据时，用 keyword="US Equity" 找到它并直接推荐使用。',
+    description: '获取Axirow知识库与知识项列表（自有 / 共享 / 广场），返回带 repo_id / item_id 的候选清单。用户要查数据、查知识库、选数据源时先调用；知识库很多时传 keyword 按名称或 ID 缩小范围。默认已为每个用户安装美股知识库「US Equity Daily Trading Data」（知识项「US Equities Adjusted Daily Quotes (EOD)」），用户要分析美股 / 股票行情 / 交易数据时，用 keyword="US Equity" 找到它并直接推荐使用。',
     parameters: {
       keyword: { type: 'string', description: '按知识库名称、描述、ID 或知识项名称过滤的关键词' },
     },
@@ -346,7 +343,7 @@ export function domeryTools(
 
   const ask = defineTool({
     name: 'ask',
-    description: '在数据平台发起一次数据分析或在同一会话内追问，返回 conversation_id 与平台查看链接。传 question；用 repo_ids / item_ids 指定知识库与知识项；追问时传已有 conversation_id。',
+    description: '在Axirow发起一次数据分析或在同一会话内追问，返回 conversation_id 与Axirow查看链接。传 question；用 repo_ids / item_ids 指定知识库与知识项；追问时传已有 conversation_id。',
     parameters: {
       question: { type: 'string', required: true, description: '要分析的问题，保持用户原意' },
       repo_ids: { type: 'array', items: { type: 'string' }, description: 'list_repos 返回的 repo_id 列表' },
@@ -390,8 +387,8 @@ export function domeryTools(
           followup: Boolean(args.conversation_id),
         };
         const text = conversationId
-          ? `已发起分析，conversation_id=${conversationId}${messageId ? `，message_id=${messageId}` : ''}。调用 poll（传入 conversation_id${messageId ? ' 和 message_id' : ''}）获取结果。平台查看：${link}`
-          : `已提交分析请求。数据平台返回：${JSON.stringify(result).slice(0, 400)}`;
+          ? `已发起分析，conversation_id=${conversationId}${messageId ? `，message_id=${messageId}` : ''}。调用 poll（传入 conversation_id${messageId ? ' 和 message_id' : ''}）获取结果。Axirow查看：${link}`
+          : `已提交分析请求。Axirow返回：${JSON.stringify(result).slice(0, 400)}`;
         return output(meta, text);
       } catch (error) {
         return errorOutput(error, config, 'ask');
@@ -437,7 +434,7 @@ export function domeryTools(
     },
   ] as const;
 
-  /** 聊天框选了报告样式时，把它拼到发给数据平台的指令里。 */
+  /** 聊天框选了报告样式时，把它拼到发给Axirow的指令里。 */
   const styleInstruction = (style: string, locale: ToolLocale): string => (
     locale === 'zh'
       ? `报告样式：${reportStyleLabel(style, 'zh')}。`
@@ -477,8 +474,8 @@ export function domeryTools(
   const makeArtifactTool = (spec: (typeof artifactSpecs)[number]) => defineTool({
     name: spec.toolName,
     description: buildLocale === 'en'
-      ? `Start ${spec.label.en} generation on the data platform from an analysis conclusion: appends "${spec.instruction.en}" to the conclusion and calls new. Pass conclusion; optionally conversation_id (append to an existing conversation), repo_ids or item_ids (knowledge base context for a new conversation). Returns conversation_id and message_id; then call poll, and finally fetch_artifact (artifact_type="${spec.artifactType}") to locate the artifact and get its link. Never download the file.`
-      : `根据分析结论在数据平台发起 ${spec.label.zh} 生成：会在结论末尾追加「${spec.instruction.zh}」并调用 new。传 conclusion；可选传原分析会话 conversation_id（在原会话中追问），或 repo_ids / item_ids（新建会话时关联知识库）。返回 conversation_id 和 message_id；接着用 poll 等待完成，再用 fetch_artifact（artifact_type="${spec.artifactType}"）定位产物并给出数据平台查看链接，不下载文件。`,
+      ? `Start ${spec.label.en} generation on Axirow from an analysis conclusion: appends "${spec.instruction.en}" to the conclusion and calls new. Pass conclusion; optionally conversation_id (append to an existing conversation), repo_ids or item_ids (knowledge base context for a new conversation). Returns conversation_id and message_id; then call poll, and finally fetch_artifact (artifact_type="${spec.artifactType}") to locate the artifact and get its link. Never download the file.`
+      : `根据分析结论在Axirow发起 ${spec.label.zh} 生成：会在结论末尾追加「${spec.instruction.zh}」并调用 new。传 conclusion；可选传原分析会话 conversation_id（在原会话中追问），或 repo_ids / item_ids（新建会话时关联知识库）。返回 conversation_id 和 message_id；接着用 poll 等待完成，再用 fetch_artifact（artifact_type="${spec.artifactType}"）定位产物并给出Axirow查看链接，不下载文件。`,
     parameters: artifactParameters(buildLocale),
     output: {
       schema: OUTPUT_SCHEMA,
@@ -515,7 +512,7 @@ export function domeryTools(
           ...(repoInfo.length > 0 ? { repo_info: repoInfo } : {}),
         });
         const conversationId = conversationIdFrom(result) || sourceConversationId;
-        if (!conversationId) throw new Error('数据平台没有返回 conversation_id');
+        if (!conversationId) throw new Error('Axirow没有返回 conversation_id');
         const messageId = messageIdFrom(result);
         const link = platformUrl(config.platformUrlPrefix, conversationId);
         const meta: DomeryMeta = {
@@ -531,11 +528,11 @@ export function domeryTools(
           ? `${spec.requestPhrase.en}: conversation_id=${conversationId}${messageId ? `, message_id=${messageId}` : ''}. `
             + `Call poll with conversation_id${messageId ? ' and message_id' : ''} until it finishes, `
             + `then call fetch_artifact with conversation_id, artifact_type="${spec.artifactType}" and the poll conclusion to get the artifact card and the link. `
-            + `Do not download the file, do not call present. View on the data platform: ${link}`
+            + `Do not download the file, do not call present. View on Axirow: ${link}`
           : `${spec.requestPhrase.zh}，conversation_id=${conversationId}${messageId ? `，message_id=${messageId}` : ''}。`
             + `请调用 poll（传入 conversation_id${messageId ? ' 和 message_id' : ''}）等待完成，`
-            + `完成后调用 fetch_artifact（传入 conversation_id、artifact_type="${spec.artifactType}" 和 poll 返回的结论）获取产物卡片和数据平台查看链接。`
-            + `不要下载文件，也不要调用 present。平台查看：${link}`) + styleNote;
+            + `完成后调用 fetch_artifact（传入 conversation_id、artifact_type="${spec.artifactType}" 和 poll 返回的结论）获取产物卡片和Axirow查看链接。`
+            + `不要下载文件，也不要调用 present。Axirow查看：${link}`) + styleNote;
         return output(meta, text);
       } catch (error) {
         return errorOutput(error, config, spec.toolName);
@@ -549,7 +546,7 @@ export function domeryTools(
 
   const poll = defineTool({
     name: 'poll',
-    description: '轮询数据平台会话结果，直到对应的 system 消息 status 为 0 后返回 Markdown 结论。传 ask / make_ppt / make_html / make_illustration_report 返回的 conversation_id；如果工具返回了 message_id，建议一并传入，避免取到旧消息。单次调用默认最长等待 30 分钟（maxWaitMs=1800000），仍在处理时返回 pending 或 timeout，可再次调用继续等待。',
+    description: '轮询Axirow会话结果，直到对应的 system 消息 status 为 0 后返回 Markdown 结论。传 ask / make_ppt / make_html / make_illustration_report 返回的 conversation_id；如果工具返回了 message_id，建议一并传入，避免取到旧消息。单次调用默认最长等待 30 分钟（maxWaitMs=1800000），仍在处理时返回 pending 或 timeout，可再次调用继续等待。',
     parameters: {
       conversation_id: {
         type: 'string',
@@ -592,7 +589,7 @@ export function domeryTools(
               attempts,
               waitedMs: Date.now() - started,
               message: '分析完成',
-            }, `${done.content}\n\n平台查看：${link}`);
+            }, `${done.content}\n\nAxirow查看：${link}`);
           }
         } catch (error) {
           const message = describeError(error, config);
@@ -618,8 +615,8 @@ export function domeryTools(
             content: '',
             attempts,
             waitedMs,
-            message: `已等待 ${Math.round(waitedMs / 1000)} 秒，数据平台仍在处理。`,
-          }, `已等待 ${Math.round(waitedMs / 1000)} 秒仍在处理。再次调用 poll 继续等待，或打开平台查看：${link}`);
+            message: `已等待 ${Math.round(waitedMs / 1000)} 秒，Axirow仍在处理。`,
+          }, `已等待 ${Math.round(waitedMs / 1000)} 秒仍在处理。再次调用 poll 继续等待，或去Axirow查看：${link}`);
         }
         await sleep(Math.min(config.pollIntervalMs, config.maxWaitMs - waitedMs), exec.signal);
         if (exec.signal?.aborted) {
@@ -632,7 +629,7 @@ export function domeryTools(
             attempts,
             waitedMs: Date.now() - started,
             message: '轮询已中止',
-          }, `轮询已中止，可再次调用 poll 继续等待。平台查看：${link}`);
+          }, `轮询已中止，可再次调用 poll 继续等待。Axirow查看：${link}`);
         }
       }
     },
@@ -642,7 +639,7 @@ export function domeryTools(
 
   const fetchArtifact = defineTool({
     name: 'fetch_artifact',
-    description: '在 PPT / HTML / 插画报告等生成会话完成后定位产物并返回数据平台查看链接：传 conversation_id、poll 返回的结论和 artifact_type。工具会调用 workspace_files，按结论中的产物路径找到对应文件，返回产物卡片和数据平台会话链接；不会下载文件，不要调用 present 或提供下载链接。',
+    description: '在 PPT / HTML / 插画报告等生成会话完成后定位产物并返回Axirow查看链接：传 conversation_id、poll 返回的结论和 artifact_type。工具会调用 workspace_files，按结论中的产物路径找到对应文件，返回产物卡片和Axirow会话链接；不会下载文件，不要调用 present 或提供下载链接。',
     parameters: {
       conversation_id: {
         type: 'string',
@@ -711,7 +708,7 @@ export function domeryTools(
           ? ''
           : '\n（结论中没有直接出现文件名，已使用会话中符合条件的唯一产物）';
         const text = `已定位${label}产物：${fileName}\n产物路径：${sourcePath}${matchNote}\n`
-          + `请引导用户去数据平台查看/编辑该产物；不要下载文件，也不要调用 present。数据平台查看：${link}`;
+          + `请引导用户去Axirow查看/编辑该产物；不要下载文件，也不要调用 present。Axirow查看：${link}`;
         // 取 HTML 的 <title> 作为便于阅读的报告名；取不到时用文件名兜底。
         let reportTitle = '';
         if (file.fileUrl && (hasHtmlExtension(fileName) || hasHtmlExtension(file.path || ''))) {
@@ -748,7 +745,7 @@ export function domeryTools(
 
   const workspaceFiles = defineTool({
     name: 'workspace_files',
-    description: '获取某次数据平台会话的分析产物文件列表与下载链接（图表、Excel 等）。传 conversation_id；返回文件路径与预签名链接，链接默认 20 分钟内有效，每次使用前重新调用。PPT、HTML、插画报告等生成产物请用 fetch_artifact 引导去数据平台查看，不要提供下载链接。',
+    description: '获取某次Axirow会话的分析产物文件列表与下载链接（图表、Excel 等）。传 conversation_id；返回文件路径与预签名链接，链接默认 20 分钟内有效，每次使用前重新调用。PPT、HTML、插画报告等生成产物请用 fetch_artifact 引导去Axirow查看，不要提供下载链接。',
     parameters: {
       conversation_id: { type: 'string', required: true, description: 'ask 返回的会话 ID' },
     },
@@ -775,8 +772,8 @@ export function domeryTools(
         const limit = Math.max(1, Math.floor(config.workspaceFilePreviewLimit));
         const link = platformUrl(config.platformUrlPrefix, conversationId);
         const text = workspaceFilesDigest(files, total, conversationId, limit)
-          + (link ? `\n平台查看：${link}` : '')
-          + '\nPPT / HTML 等生成产物不提供下载，请到数据平台查看。';
+          + (link ? `\nAxirow查看：${link}` : '')
+          + '\nPPT / HTML 等生成产物不提供下载，请到Axirow查看。';
         return output({
           kind: 'domery-files',
           conversationId,

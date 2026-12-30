@@ -10,6 +10,7 @@ import {
   type OfficeKitLike,
 } from './artifact-preview.ts';
 import { handleDomeryArtifactsApi } from './artifacts-store.ts';
+import { createSkillsApiHandler, SKILLS_API_PREFIX } from './skills-api.ts';
 import { normalizeReportStyle } from './styles.ts';
 import { domerySkillProvider } from './skill.ts';
 import { domeryTools, normalizeToolLocale, type ToolLocale } from './tools.ts';
@@ -20,11 +21,11 @@ export const inject = ['tools', 'skills', 'systemPrompt'];
 
 
 const PROMPT = `## 数据分析
-用户询问业务数据、指标（DAU/MAU/留存/转化/GMV）、趋势、归因、数据洞察、知识库或提到数据平台、查数据、跑数时：
-先调用 list_repos 选知识库，再 ask 发起分析，最后 poll 取回 Markdown 结论，按 data-analysis 技能的规范组织回答并附平台链接。
+用户询问业务数据、指标（DAU/MAU/留存/转化/GMV）、趋势、归因、数据洞察、知识库或提到Axirow、查数据、跑数时：
+先调用 list_repos 选知识库，再 ask 发起分析，最后 poll 取回 Markdown 结论，按 data-analysis 技能的规范组织回答并附Axirow链接。
 用户要分析美股 / 股票行情 / 交易数据时，优先使用默认安装的美股知识库「US Equity Daily Trading Data」（知识项「US Equities Adjusted Daily Quotes (EOD)」，广场分组）：先调用 list_repos 找到它（可传 keyword "US Equity"），推荐后直接用 ask 发起分析，不要因为用户没有自建知识库就拒绝或让用户先建库。
-用户要非生成类的分析产物（图表、Excel 等）时，调用 workspace_files 获取最新下载链接；PPT、HTML、插画报告等生成产物不要下载，统一引导到数据平台查看。
-用户要把分析结论做成 PPT / HTML / 插画报告时：按类型调用 make_ppt / make_html / make_illustration_report，传入 conclusion（如有原分析会话可同时传入 conversation_id）；然后调用 poll（传入返回的 conversation_id 和 message_id）等待完成；完成后调用 fetch_artifact，传入 conversation_id、artifact_type 和 poll 返回的结论，定位产物并取得数据平台查看链接；最后把用户引导到数据平台查看/编辑产物。不要在插件里下载文件，不要调用 present，也不要提供 fileUrl 或下载链接。HTML / 插画报告生成可能需要几分钟，poll 返回 pending 或 timeout 时继续调用。插画报告会在结论后追加「请使用这个结论生成插画报告（使用画图工具），并将产物的详细路径写到结论中」；界面语言为英文时，追加的指令和工具描述自动切换为英文。
+用户要非生成类的分析产物（图表、Excel 等）时，调用 workspace_files 获取最新下载链接；PPT、HTML、插画报告等生成产物不要下载，统一引导到Axirow查看。
+用户要把分析结论做成 PPT / HTML / 插画报告时：按类型调用 make_ppt / make_html / make_illustration_report，传入 conclusion（如有原分析会话可同时传入 conversation_id）；然后调用 poll（传入返回的 conversation_id 和 message_id）等待完成；完成后调用 fetch_artifact，传入 conversation_id、artifact_type 和 poll 返回的结论，定位产物并取得Axirow查看链接；最后把用户引导到Axirow查看/编辑产物。不要在插件里下载文件，不要调用 present，也不要提供 fileUrl 或下载链接。HTML / 插画报告生成可能需要几分钟，poll 返回 pending 或 timeout 时继续调用。插画报告会在结论后追加「请使用这个结论生成插画报告（使用画图工具），并将产物的详细路径写到结论中」；界面语言为英文时，追加的指令和工具描述自动切换为英文。
 聊天输入框里的「报告样式」选择器由插件自动把选中的样式（如 科技蓝风、学术报告风 等）拼进 make_ppt / make_html / make_illustration_report 的请求，无需在 conclusion 里重复样式，也不要改写用户选定的样式。
 没有登录或鉴权失败时，调用 oauth_login 发起 OAuth2 授权，授权按钮由卡片展示，不要向用户展开回调地址或链接参数，并在本轮结束；用户完成授权后调用 oauth_login_wait 检查结果。用户直接给出 token 时调用 set_token 保存。`;
 
@@ -56,6 +57,7 @@ interface ConnectionLike {
 }
 
 export function apply(ctx: Context, config: DomeryConfig): void {
+  const handleSkillsApi = createSkillsApiHandler(config);
   const getService = (
     typeof (ctx as unknown as { get?: GetService }).get === 'function'
       ? (ctx as unknown as { get: GetService }).get.bind(ctx)
@@ -76,7 +78,7 @@ export function apply(ctx: Context, config: DomeryConfig): void {
     getOrigin,
     verifyToken: createDomeryTokenVerifier(config),
   });
-  // 启动就校验一次数据平台登录状态（60 秒内复用结果）；插件页的账号区读同一份状态。
+  // 启动就校验一次Axirow登录状态（60 秒内复用结果）；插件页的账号区读同一份状态。
   void oauth.status().catch(() => undefined);
   // 工具描述与插入的指令跟随 DSH 界面语言；客户端把当前语言上报后按需重建工具。
   let activeLocale: ToolLocale = 'zh';
@@ -171,7 +173,7 @@ export function apply(ctx: Context, config: DomeryConfig): void {
       scoped.effect(() => scoped.webServer.register({
         kind: 'exact',
         path: oauth.callbackPath,
-        // 回调来自数据平台的跨站跳转，必须匿名可访问；state + PKCE 在 handler 内校验。
+        // 回调来自Axirow的跨站跳转，必须匿名可访问；state + PKCE 在 handler 内校验。
         auth: 'anonymous',
         handler: (request, response) => oauth.handleCallback(request as never, response as never),
       }), 'ai-visual-data-report.oauth-callback');
@@ -259,6 +261,33 @@ export function apply(ctx: Context, config: DomeryConfig): void {
         });
         return () => { void dispose(); };
       }, 'ai-visual-data-report.artifact-html');
+
+      const skillsRoutes: { path: string; methods: string[]; name: string }[] = [
+        { path: `${SKILLS_API_PREFIX}/repos`, methods: ['GET', 'POST'], name: 'repos' },
+        { path: `${SKILLS_API_PREFIX}/repo`, methods: ['GET', 'PATCH', 'DELETE'], name: 'repo' },
+        { path: `${SKILLS_API_PREFIX}/recommended-queries`, methods: ['GET'], name: 'recommended-queries' },
+        { path: `${SKILLS_API_PREFIX}/repo-recommend-queries`, methods: ['GET'], name: 'repo-recommend-queries' },
+        { path: `${SKILLS_API_PREFIX}/connection-engines`, methods: ['GET'], name: 'engines' },
+        { path: `${SKILLS_API_PREFIX}/connections`, methods: ['GET', 'POST'], name: 'connections' },
+        { path: `${SKILLS_API_PREFIX}/connection`, methods: ['GET', 'PATCH', 'DELETE'], name: 'connection' },
+        { path: `${SKILLS_API_PREFIX}/connection-verify`, methods: ['POST'], name: 'verify' },
+        { path: `${SKILLS_API_PREFIX}/databases`, methods: ['GET'], name: 'databases' },
+        { path: `${SKILLS_API_PREFIX}/tables`, methods: ['GET'], name: 'tables' },
+        { path: `${SKILLS_API_PREFIX}/knowledge-items`, methods: ['GET'], name: 'knowledge-items' },
+        { path: `${SKILLS_API_PREFIX}/knowledge-item-register`, methods: ['POST'], name: 'knowledge-item-register' },
+        { path: `${SKILLS_API_PREFIX}/knowledge-item-upload`, methods: ['POST'], name: 'knowledge-item-upload' },
+      ];
+      for (const route of skillsRoutes) {
+        scoped.effect(() => {
+          const dispose = scoped.connection.fetch.register({
+            path: route.path,
+            methods: route.methods,
+            requestBody: 'buffered',
+            fetch: (request) => handleSkillsApi(request),
+          });
+          return () => { void dispose(); };
+        }, `ai-visual-data-report.skills-${route.name}-api`);
+      }
     });
   }
 }

@@ -13,11 +13,16 @@ import {
   type DomeryRepoGroup,
 } from '../fragment.ts';
 import { normalizeReportStyle, REPORT_STYLES } from '../styles.ts';
+import { fetchWithRetry } from '../fetch-retry.ts';
+import {
+  PlatformAccountBar,
+  SkillsPanel,
+} from './skills-panel.tsx';
 import zhLocale from '../../locale/zh.json';
 import enLocale from '../../locale/en.json';
 
 export const name = 'ai-visual-data-report';
-export const inject = ['slots', 'sidebarRight', 'sidebarRightTabs', 'locale'];
+export const inject = ['slots', 'sidebarRight', 'sidebarRightTabs', 'locale', 'uiWorkspace'];
 
 const LOCALE_NAMESPACE = 'ai-visual-data-report';
 
@@ -628,7 +633,7 @@ const LIST_TAB_KIND = 'domery-list-preview';
 const LIST_RESOURCE_PREFIX = 'dsh-resource://domery-list/';
 const LIST_STORAGE_PREFIX = 'ai-visual-data-report.list.v1:';
 
-/** 从本轮 Chat 节点里找到最后一次指定类型的数据平台结果 meta。 */
+/** 从本轮 Chat 节点里找到最后一次指定类型的Axirow结果 meta。 */
 function latestMeta(
   snapshot: ChatSnapshotLike,
   turnNumber: number,
@@ -648,7 +653,7 @@ function latestMeta(
   return undefined;
 }
 
-/** 收集本轮所有指定类型的数据平台结果 meta（按出现顺序，已按文件名去重）。 */
+/** 收集本轮所有指定类型的Axirow结果 meta（按出现顺序，已按文件名去重）。 */
 function allMetasOfKind(
   snapshot: ChatSnapshotLike,
   turnNumber: number,
@@ -739,7 +744,7 @@ function artifactsOfTurn(
   return items;
 }
 
-/** 回答结束后汇总本轮生成的产物：预览 + 去数据平台，不受工作步骤折叠影响。 */
+/** 回答结束后汇总本轮生成的产物：预览 + 去Axirow，不受工作步骤折叠影响。 */
 function ArtifactsTurnTail({ turn, useChat, openPreview, t }: ArtifactsTailProps) {
   const items = useChat((snapshot) => artifactsOfTurn(snapshot, turn.turn));
   if (items.length === 0) return null;
@@ -803,7 +808,7 @@ function ArtifactPreviewView({ target, t }: { target: ArtifactPreviewTarget | un
     setState({ status: 'loading' });
     void (async () => {
       try {
-        const response = await fetch('/api/ai-visual-data-report/artifact/preview', {
+        const response = await fetchWithRetry('/api/ai-visual-data-report/artifact/preview', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(target),
@@ -1001,7 +1006,7 @@ async function domeryLoginApi(
   signal?: AbortSignal,
   locale?: string,
 ): Promise<DomeryLoginState> {
-  const response = await fetch('/api/ai-visual-data-report/oauth/login', {
+  const response = await fetchWithRetry('/api/ai-visual-data-report/oauth/login', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(locale ? { action, locale } : { action }),
@@ -1085,7 +1090,7 @@ const DOMERY_ACCOUNT_STYLES = `
 @media(hover:hover){.domery-account-primary:hover:not(:disabled){opacity:.9}}
 `;
 
-/** 插件首页上的数据平台账号状态与登录按钮。 */
+/** 插件首页上的Axirow账号状态与登录按钮。 */
 function DomeryAccountSettings({
   t,
   getLocaleId,
@@ -1353,6 +1358,10 @@ function DomeryLoginPrompt({
 }
 
 const PANEL_ID = 'ai-visual-data-report';
+const SEMANTIC_PANEL_ID = 'ai-visual-data-report-semantic';
+const DASHBOARD_VISUAL_REPORT_SLOT = 'ai-dashboard.dashboards.visual-report';
+const DASHBOARD_SHARED_STYLE_SLOT = 'ai-dashboard.dashboards.shared-style';
+const SHARED_REPORT_STYLE_STORAGE_KEY = 'ai-dashboard.report-style.v1';
 const OVERVIEW_TAB = '__overview__';
 const REPORT_STYLE_STORAGE_KEY = 'ai-visual-data-report.report-style.v1';
 
@@ -1369,12 +1378,17 @@ type StoredArtifact = {
 type MainPanelProps = {
   t: Translate;
   usePanelInfo?: <T>(selector: (info: { activePanelId: string | null }) => T) => T;
+  renderSlot?: (
+    name: typeof DASHBOARD_VISUAL_REPORT_SLOT,
+    owner: { active: boolean },
+    options?: { fallback?: ReactNode },
+  ) => ReactNode;
 };
 
 type MainPanelSlots = {
   inject(name: string, callback: () => () => void): () => void;
   register(
-    options: { name: string; key: string; locale: string },
+    options: { name: string; key: string; locale: string; children?: Record<string, { kind: 'single'; scope: 'root' }> },
     component: (props: MainPanelProps) => ReactNode,
   ): () => void;
 };
@@ -1395,6 +1409,19 @@ type ComposerInputSlots = {
   ): () => void;
 };
 
+type SharedVisualReportProps = {
+  t: Translate;
+  active?: boolean;
+};
+
+type WorkbenchSlots = {
+  inject(name: string, callback: () => () => void): () => void;
+  register(
+    options: { name: string } & Record<string, unknown>,
+    component: (props: never) => ReactNode,
+  ): () => void;
+};
+
 function isStoredArtifact(value: unknown): value is StoredArtifact {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
@@ -1403,7 +1430,7 @@ function isStoredArtifact(value: unknown): value is StoredArtifact {
 }
 
 async function fetchStoredArtifacts(signal?: AbortSignal): Promise<StoredArtifact[]> {
-  const response = await fetch('/api/ai-visual-data-report/artifacts', { signal });
+  const response = await fetchWithRetry('/api/ai-visual-data-report/artifacts', { signal });
   const payload = await response.json().catch(() => null) as { artifacts?: unknown; message?: unknown } | null;
   if (!response.ok) {
     throw new Error(typeof payload?.message === 'string' ? payload.message : `HTTP ${response.status}`);
@@ -1423,7 +1450,7 @@ async function fetchStoredArtifacts(signal?: AbortSignal): Promise<StoredArtifac
 async function removeStoredArtifact(item: StoredArtifact): Promise<void> {
   const query = `conversationId=${encodeURIComponent(item.conversationId)}`
     + `&fileName=${encodeURIComponent(item.fileName)}`;
-  const response = await fetch(`/api/ai-visual-data-report/artifacts?${query}`, { method: 'DELETE' });
+  const response = await fetchWithRetry(`/api/ai-visual-data-report/artifacts?${query}`, { method: 'DELETE' });
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { message?: unknown } | null;
     throw new Error(typeof payload?.message === 'string' ? payload.message : `HTTP ${response.status}`);
@@ -1472,8 +1499,7 @@ function artifactsTabStyle(isActive: boolean): CSSProperties {
 }
 
 /** 左侧「报告产物」面板：顶部「总览 + 每个产物一个 tab」，点开 tab 直接内嵌预览。 */
-function ArtifactsPanel({ t, usePanelInfo }: MainPanelProps) {
-  const active = usePanelInfo ? usePanelInfo((info) => info.activePanelId === PANEL_ID) : true;
+function ArtifactsPanel({ t, active = true }: { t: Translate; active?: boolean }) {
   const [artifacts, setArtifacts] = useState<StoredArtifact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1606,6 +1632,12 @@ function ArtifactsPanel({ t, usePanelInfo }: MainPanelProps) {
   );
 }
 
+/** 独立安装时，「报告产物」占用主面板并读取当前激活的面板状态。 */
+function StandaloneArtifactsPanel({ t, usePanelInfo }: MainPanelProps) {
+  const active = usePanelInfo ? usePanelInfo((info) => info.activePanelId === PANEL_ID) : true;
+  return <ArtifactsPanel t={t} active={active} />;
+}
+
 function ArtifactsPanelIcon({ size }: { size: number; active?: boolean }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -1613,6 +1645,84 @@ function ArtifactsPanelIcon({ size }: { size: number; active?: boolean }) {
       <path d="M3 9h18" stroke="currentColor" strokeWidth="1.6" />
       <path d="M8 16v-3M12 16v-5M16 16v-2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
+  );
+}
+
+function SemanticPanelIcon({ size }: { size: number; active?: boolean }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <ellipse cx="12" cy="6" rx="7.5" ry="3" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M4.5 6v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V6" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M4.5 12v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
+  );
+}
+
+type SemanticSection = 'repos' | 'connections' | 'knowledge';
+
+const SEMANTIC_TABS: { id: SemanticSection; labelKey: string }[] = [
+  { id: 'repos', labelKey: 'tabRepos' },
+  { id: 'connections', labelKey: 'tabConnections' },
+  { id: 'knowledge', labelKey: 'tabKnowledge' },
+];
+
+/** 左侧「数据语义库」主面板：语义库 / 数据连接 / 知识项。 */
+function SemanticAssetsPage({
+  t,
+  usePanelInfo,
+  getLocaleId,
+  onGoConversation,
+  onAskRecommended,
+}: MainPanelProps & {
+  getLocaleId?: () => string | undefined;
+  onGoConversation?: (repoId: string) => void;
+  onAskRecommended?: (repoId: string, question: string) => void;
+}) {
+  const active = usePanelInfo ? usePanelInfo((info) => info.activePanelId === SEMANTIC_PANEL_ID) : true;
+  const [section, setSection] = useState<SemanticSection>('repos');
+  return (
+    <div style={{
+      boxSizing: 'border-box',
+      height: '100%',
+      minHeight: 0,
+      display: 'flex',
+      flexDirection: 'column',
+      color: 'var(--dsw-alias-label-primary, #1f2329)',
+    }}>
+      <PlatformAccountBar t={t} {...(getLocaleId ? { getLocaleId } : {})} />
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 2,
+        padding: '0 20px',
+        borderBottom: '1px solid var(--dsw-alias-border-l1)',
+        overflowX: 'auto',
+        flex: 'none',
+      }}>
+        {SEMANTIC_TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={section === item.id}
+            style={{ ...artifactsTabStyle(section === item.id), padding: '9px 13px' }}
+            onClick={() => setSection(item.id)}
+          >
+            {t(item.labelKey)}
+          </button>
+        ))}
+      </div>
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <SkillsPanel
+          t={t}
+          section={section}
+          active={active}
+          onSectionChange={(next) => setSection(next)}
+          onGoConversation={onGoConversation}
+          onAskRecommended={onAskRecommended}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -1625,9 +1735,18 @@ function readStoredReportStyle(): string {
   }
 }
 
+function readSharedReportStyle(): string {
+  try {
+    if (typeof localStorage === 'undefined') return '';
+    return normalizeReportStyle(localStorage.getItem(SHARED_REPORT_STYLE_STORAGE_KEY));
+  } catch {
+    return '';
+  }
+}
+
 async function reportStyleToHost(style: string): Promise<void> {
   try {
-    await fetch('/api/ai-visual-data-report/style', {
+    await fetchWithRetry('/api/ai-visual-data-report/style', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ style }),
@@ -1718,7 +1837,7 @@ export function apply(ctx: ClientContext): void {
       const snapshot = locale.getSnapshot?.() ?? locale.getLocale();
       const active = snapshot?.active;
       if (!active) return;
-      void fetch('/api/ai-visual-data-report/locale', {
+      void fetchWithRetry('/api/ai-visual-data-report/locale', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ locale: active }),
@@ -1753,6 +1872,32 @@ export function apply(ctx: ClientContext): void {
     const address = `${ARTIFACT_RESOURCE_PREFIX}${encodeURIComponent(target.conversationId)}`
       + `/${encodeURIComponent(target.fileName)}`;
     sidebarRight.openResource(address, { kind: ARTIFACT_TAB_KIND, params: target });
+  };
+
+  const startAnalysisSession = (prompt: string): void => {
+    try {
+      const workspace = (ctx as unknown as {
+        get?: (name: string, strict?: boolean) => unknown;
+      }).get?.('uiWorkspace') as {
+        startSession?: (
+          workspaceId?: string,
+          options?: { prompt?: string; whenDraftExists?: 'replace' | 'append' | 'keep' },
+        ) => void;
+      } | undefined;
+      if (typeof workspace?.startSession === 'function') {
+        workspace.startSession(undefined, { prompt, whenDraftExists: 'replace' });
+      }
+    } catch {
+      // 宿主不支持新会话导航时保持当前页面。
+    }
+  };
+
+  const openConversationWithSemanticRepo = (repoId: string): void => {
+    startAnalysisSession(`/data-analysis 请使用数据语义库（repoId: ${repoId}）回答我的问题：`);
+  };
+
+  const openConversationWithRecommendedQuestion = (repoId: string, question: string): void => {
+    startAnalysisSession(`/data-analysis 请直接使用数据语义库（repoId: ${repoId}）回答：${question.trim()}。不要再重新推荐知识库。`);
   };
 
   const toolViewSlots = ctx.slots as unknown as ToolViewSlots;
@@ -1818,37 +1963,131 @@ export function apply(ctx: ClientContext): void {
     ArtifactTabTitle,
   ));
 
-  // 聊天输入框工具行里的报告样式选择器。
+  // 独立安装时提供「数据语义库」「报告产物」两个入口与聊天框样式选择器；
+  // 与 dsh-ai-data-dashboard 共存时，数据语义库复用其入口，报告产物嵌入其「看板」，
+  // 聊天框样式由看板菜单统一控制并同步到本插件 Host。
   const composerInputSlots = ctx.slots as unknown as ComposerInputSlots;
-  composerInputSlots.inject('conversation.input.left', () => composerInputSlots.register(
-    {
-      name: 'conversation.input.left',
-      id: 'ai-visual-data-report-report-style',
-      order: 25,
-      locale: LOCALE_NAMESPACE,
-    },
-    (props) => <ReportStyleSelect t={props.t} />,
-  ));
+  const pluginSlots = ctx.slots as unknown as WorkbenchSlots;
+  ctx.effect(() => {
+    let disposed = false;
+    let sharedActive = false;
+    let styleSyncActive = false;
+    let standaloneDispose: (() => void) | undefined;
+    let embeddedDispose: (() => void) | undefined;
+    let styleDispose: (() => void) | undefined;
 
-  // 左侧「报告产物」入口 + 中间主面板：列出本插件生成过的报告产物。
-  const mainSlots = ctx.slots as unknown as MainPanelSlots;
-  mainSlots.inject('main', () => mainSlots.register(
-    { name: 'main', key: PANEL_ID, locale: LOCALE_NAMESPACE },
-    (props: MainPanelProps) => <ArtifactsPanel {...props} />,
-  ));
-  const panelListSlots = ctx.slots as unknown as SidebarPanelListSlots;
-  panelListSlots.inject('sidebar.panellist', () => panelListSlots.register(
-    {
-      name: 'sidebar.panellist',
-      id: PANEL_ID,
-      order: 21,
-      locale: LOCALE_NAMESPACE,
-      label: () => boundT('panelLabel'),
-    },
-    ArtifactsPanelIcon,
-  ));
+    const stopStandalone = (): void => {
+      const stop = standaloneDispose;
+      standaloneDispose = undefined;
+      stop?.();
+    };
 
-  // 插件页的“数据平台账号”面板是本插件唯一的登录状态入口：Host 的 oauth.status()
+    const startStandalone = (): void => {
+      if (disposed || sharedActive || standaloneDispose) return;
+      const stopSemanticMain = pluginSlots.inject('main', () => pluginSlots.register(
+        { name: 'main', key: SEMANTIC_PANEL_ID, locale: LOCALE_NAMESPACE },
+        (props: MainPanelProps) => <SemanticAssetsPage
+          {...props}
+          getLocaleId={() => {
+            try {
+              return locale.getLocale().active;
+            } catch {
+              return undefined;
+            }
+          }}
+          onGoConversation={openConversationWithSemanticRepo}
+          onAskRecommended={openConversationWithRecommendedQuestion}
+        />,
+      ));
+      const stopSemanticSidebar = pluginSlots.inject('sidebar.panellist', () => pluginSlots.register(
+        {
+          name: 'sidebar.panellist',
+          id: SEMANTIC_PANEL_ID,
+          order: 20,
+          locale: LOCALE_NAMESPACE,
+          label: () => boundT('semanticPanelLabel'),
+        },
+        SemanticPanelIcon,
+      ));
+      const stopArtifactsMain = pluginSlots.inject('main', () => pluginSlots.register(
+        { name: 'main', key: PANEL_ID, locale: LOCALE_NAMESPACE },
+        (props: MainPanelProps) => <StandaloneArtifactsPanel {...props} />,
+      ));
+      const stopArtifactsSidebar = pluginSlots.inject('sidebar.panellist', () => pluginSlots.register(
+        {
+          name: 'sidebar.panellist',
+          id: PANEL_ID,
+          order: 21,
+          locale: LOCALE_NAMESPACE,
+          label: () => boundT('panelLabel'),
+        },
+        ArtifactsPanelIcon,
+      ));
+      standaloneDispose = () => {
+        stopSemanticMain();
+        stopSemanticSidebar();
+        stopArtifactsMain();
+        stopArtifactsSidebar();
+      };
+    };
+
+    const stopStyleSelector = (): void => {
+      const stop = styleDispose;
+      styleDispose = undefined;
+      stop?.();
+    };
+
+    const startStyleSelector = (): void => {
+      if (disposed || styleSyncActive || styleDispose) return;
+      styleDispose = composerInputSlots.inject('conversation.input.left', () => composerInputSlots.register(
+        {
+          name: 'conversation.input.left',
+          id: 'ai-visual-data-report-report-style',
+          order: 25,
+          locale: LOCALE_NAMESPACE,
+        },
+        (props) => <ReportStyleSelect t={props.t} />,
+      ));
+    };
+
+    const stopShared = pluginSlots.inject(DASHBOARD_VISUAL_REPORT_SLOT, () => {
+      sharedActive = true;
+      stopStandalone();
+      embeddedDispose = pluginSlots.register(
+        { name: DASHBOARD_VISUAL_REPORT_SLOT, locale: LOCALE_NAMESPACE },
+        (props: SharedVisualReportProps) => <ArtifactsPanel t={props.t} active={props.active !== false} />,
+      );
+      return () => {
+        embeddedDispose?.();
+        embeddedDispose = undefined;
+        sharedActive = false;
+        startStandalone();
+      };
+    });
+    const stopStyleSync = pluginSlots.inject(DASHBOARD_SHARED_STYLE_SLOT, () => {
+      styleSyncActive = true;
+      stopStyleSelector();
+      void reportStyleToHost(readSharedReportStyle());
+      return () => {
+        styleSyncActive = false;
+        startStyleSelector();
+      };
+    });
+    if (!sharedActive) startStandalone();
+    if (!styleSyncActive) startStyleSelector();
+
+    return () => {
+      disposed = true;
+      stopShared();
+      stopStyleSync();
+      embeddedDispose?.();
+      embeddedDispose = undefined;
+      stopStandalone();
+      stopStyleSelector();
+    };
+  }, 'ai-visual-data-report.shared-dashboard');
+
+  // 插件页的“Axirow账号”面板是本插件唯一的登录状态入口：Host 的 oauth.status()
   // 会在启动和面板打开时校验 token，这里不再向 connectorAccounts 注册账号，
   // 避免同一 package 在 plugins.bundle.config 上出现两个同优先级注册。
   const pluginConfigSlots = ctx.slots as unknown as PluginConfigSlots;

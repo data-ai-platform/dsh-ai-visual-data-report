@@ -327,7 +327,7 @@ test('messageIdFrom 与产物选择', () => {
   assert.equal(isViewOnlyArtifactName('report.md'), false);
 });
 
-test('错误分类与平台链接', () => {
+test('错误分类与Axirow链接', () => {
   assert.equal(classifyMessage('token expired'), 'auth');
   assert.equal(classifyMessage('鉴权服务暂时不可用'), 'auth-service');
   assert.equal(classifyMessage('参数错误'), 'business');

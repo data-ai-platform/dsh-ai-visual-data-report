@@ -2,6 +2,7 @@
   "name": "dsh-ai-visual-data-report",
   "version": "1.2.2",
   "description": "查数据、做分析，把结论做成 PPT、HTML 和插画报告，快来体验吧",
+  "icon": "assets/axirow-icon.png",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/data-ai-platform/dsh-ai-visual-data-report.git"
@@ -20,6 +21,7 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "assets",
     "lib",
     "cordis.patch.yml",
     "locale",

@@ -3,6 +3,8 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { makeDomeryApi } from './api.ts';
 import type { DomeryConfig } from './config.ts';
+import { readBestToken } from './token-store.ts';
+import { fetchWithRetry } from './fetch-retry.ts';
 import {
   basenameOfPath,
   normalizeWorkspaceFiles,
@@ -39,7 +41,7 @@ const MAX_ARTIFACT_BYTES = 40 * 1024 * 1024;
 /** Host officeKit 的 maxPixels 上限是 16,777,216；超了会直接报错。 */
 const OFFICE_KIT_MAX_PIXELS = 16_777_216;
 const OFFICE_KIT_MAX_DIMENSION = 2048;
-/** 依次尝试：先高清少页，再降 DPI 多页；都放不下时提示去数据平台查看。 */
+/** 依次尝试：先高清少页，再降 DPI 多页；都放不下时提示去Axirow查看。 */
 const SLIDE_ATTEMPTS = [
   { dpi: 96, maxImages: 16 },
   { dpi: 72, maxImages: 24 },
@@ -82,11 +84,7 @@ function expandHome(path: string): string {
 }
 
 async function readToken(config: DomeryConfig): Promise<string> {
-  try {
-    return (await readFile(expandHome(config.tokenFile), 'utf8')).trim();
-  } catch {
-    return '';
-  }
+  return readBestToken(config);
 }
 
 function isArtifactType(value: unknown): value is DomeryArtifactType {
@@ -124,13 +122,13 @@ async function loadArtifactBytes(
   const file = pickFile(files, fileName);
   if (!file) throw new Error(`会话里没有找到产物「${fileName}」。`);
   if (!file.fileUrl) throw new Error(`产物「${fileName}」没有可用的预览链接。`);
-  const response = await fetch(file.fileUrl, { signal });
+  const response = await fetchWithRetry(file.fileUrl, { signal });
   if (!response.ok) throw new Error(`读取产物失败：HTTP ${response.status}`);
   const declared = Number(response.headers.get('content-length') ?? '0');
-  if (declared > MAX_ARTIFACT_BYTES) throw new Error('产物过大，请在数据平台中查看。');
+  if (declared > MAX_ARTIFACT_BYTES) throw new Error('产物过大，请在Axirow中查看。');
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength === 0) throw new Error('产物内容为空。');
-  if (bytes.byteLength > MAX_ARTIFACT_BYTES) throw new Error('产物过大，请在数据平台中查看。');
+  if (bytes.byteLength > MAX_ARTIFACT_BYTES) throw new Error('产物过大，请在Axirow中查看。');
   return { file, bytes, version: file.fileUrl };
 }
 
@@ -257,7 +255,7 @@ export async function handleDomeryArtifactHtml(
       headers: {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'private, max-age=300',
-        // 产物页面由数据平台生成，允许其内联脚本与外部 CDN 资源在预览 iframe 内运行。
+        // 产物页面由Axirow生成，允许其内联脚本与外部 CDN 资源在预览 iframe 内运行。
         'content-security-policy': "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'",
       },
     });

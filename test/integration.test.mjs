@@ -92,7 +92,7 @@ test('apply: 11 工具 + 1 SkillProvider + 1 系统提示段落', async () => {
   assert.equal(state.sections[0].name, 'tool:domery');
   assert.equal(state.sections[0].order, 117);
   assert.match(state.sections[0].text, /^## 数据分析\n/);
-  assert.doesNotMatch(state.sections[0].text, /数据分析（数据平台）/);
+  assert.doesNotMatch(state.sections[0].text, /数据分析（Axirow）/);
   assert.match(state.sections[0].text, /list_repos/);
   assert.match(state.sections[0].text, /workspace_files/);
   assert.match(state.sections[0].text, /US Equity Daily Trading Data/);
