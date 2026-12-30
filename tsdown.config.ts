@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 const PLUGIN_ID = 'dsh-ai-visual-data-report';
 const BASE_URL = (process.env.DOMERY_BASE_URL || 'https://axirow.ai').replace(/\/+$/, '');
 const DEFINE = {
@@ -25,7 +26,10 @@ export default [
     target: 'es2022',
     dts: false,
     external: ['react', 'react/jsx-runtime', /^@deepseek-ai\//],
-    define: DEFINE,
+    define: {
+      ...DEFINE,
+      __AXIROW_ICON__: JSON.stringify('data:image/png;base64,' + readFileSync('assets/axirow-icon.png', 'base64')),
+    },
     outputOptions: {
       entryFileNames: 'client.js',
       inlineDynamicImports: true,

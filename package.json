@@ -1,6 +1,6 @@
 {
   "name": "dsh-ai-visual-data-report",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "description": "查数据、做分析，把结论做成 PPT、HTML 和插画报告，快来体验吧",
   "icon": "assets/axirow-icon.png",
   "repository": {
@@ -73,9 +73,18 @@
     "pack:tarball": "npm pack --pack-destination dist",
     "test": "node --experimental-strip-types --test test/*.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.client.json --noEmit",
-    "pack:prod": "bash scripts/pack_env.sh prod"
+    "pack:prod": "bash scripts/pack_env.sh prod",
+    "candidate": "bash scripts/candidate.sh",
+    "prepublishOnly": "node scripts/release-check.mjs --publish"
   },
   "devDependencies": {
+    "@data-ai-platform/dsh-plugin-sdk": "https://codeload.github.com/data-ai-platform/dsh-plugin-sdk/tar.gz/b3d57f635268660580c76e2593ce250372475221",
+    "@deepseek-ai/cordis": "4.3.0",
+    "@deepseek-ai/dsh-client-ui-tool": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-skill": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-tools": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-util-values": "0.4.0-rc.1",
+    "@deepseek-ai/schemastery": "3.21.0",
     "@types/node": "^22.10.0",
     "@types/react": "~18.3.1",
     "react": "^18.2.0",

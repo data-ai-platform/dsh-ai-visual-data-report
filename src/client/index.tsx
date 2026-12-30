@@ -1,5 +1,8 @@
+import { createPluginUpdates, updateLocale } from '@data-ai-platform/dsh-plugin-sdk/client';
+import { version } from '../../package.json';
+import history from '../../release-notes.json';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client';
+import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client';
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client';
 import {
@@ -20,6 +23,13 @@ import {
 } from './skills-panel.tsx';
 import zhLocale from '../../locale/zh.json';
 import enLocale from '../../locale/en.json';
+
+declare const __AXIROW_ICON__: string;
+type ClientContext = Context & { slots: unknown };
+const { registerHome, startUpdates, Preferences, Version, usePluginView } = createPluginUpdates({
+  name: 'dsh-ai-visual-data-report', version, history, label: 'AI Visual Data Report',
+  icon: __AXIROW_ICON__,
+});
 
 export const name = 'ai-visual-data-report';
 export const inject = ['slots', 'sidebarRight', 'sidebarRightTabs', 'locale', 'uiWorkspace'];
@@ -745,7 +755,7 @@ function artifactsOfTurn(
 }
 
 /** 回答结束后汇总本轮生成的产物：预览 + 去Axirow，不受工作步骤折叠影响。 */
-function ArtifactsTurnTail({ turn, useChat, openPreview, t }: ArtifactsTailProps) {
+function ArtifactsTurnTail({ turn, useChat, openPreview, t, lang }: ArtifactsTailProps & { lang: string }) {
   const items = useChat((snapshot) => artifactsOfTurn(snapshot, turn.turn));
   if (items.length === 0) return null;
   return <Shell title={t('titleArtifacts', { total: items.length })}>
@@ -768,6 +778,7 @@ function ArtifactsTurnTail({ turn, useChat, openPreview, t }: ArtifactsTailProps
           <a style={link} href={meta.platformUrl} target="_blank" rel="noreferrer">{t('artifactOpenInPlatform')}</a>}
       </div>
     </div>)}
+    <Version t={{ lang }} />
   </Shell>;
 }
 
@@ -799,7 +810,32 @@ type ArtifactPreviewPayload = {
   message?: unknown;
 };
 
+// DSH caches inactive tabs under hidden ancestors instead of unmounting them.
+// Mount the SDK guard only while this preview occupies space.
+function PreviewGuard() {
+  usePluginView(true);
+  return null;
+}
+
+function usePreviewVisible(element: HTMLElement | null) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!element) {
+      setVisible(false);
+      return;
+    }
+    const measure = () => setVisible(element.clientWidth > 0 && element.clientHeight > 0);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return visible;
+}
+
 function ArtifactPreviewView({ target, t }: { target: ArtifactPreviewTarget | undefined; t: Translate }) {
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const visible = usePreviewVisible(container);
   const [state, setState] = useState<ArtifactPreviewState>({ status: 'loading' });
 
   useEffect(() => {
@@ -855,7 +891,8 @@ function ArtifactPreviewView({ target, t }: { target: ArtifactPreviewTarget | un
   const htmlSrc = `/api/ai-visual-data-report/artifact/html?conversationId=${encodeURIComponent(target.conversationId)}`
     + `&fileName=${encodeURIComponent(target.fileName)}`;
 
-  return <div style={{ boxSizing: 'border-box', height: '100%', display: 'flex', flexDirection: 'column' }}>
+  return <div ref={setContainer} style={{ boxSizing: 'border-box', height: '100%', display: 'flex', flexDirection: 'column' }}>
+    {visible && <PreviewGuard />}
     <div style={{
       display: 'flex',
       alignItems: 'center',
@@ -1821,6 +1858,8 @@ function ReportStyleSelect({ t }: { t: Translate }) {
 }
 
 export function apply(ctx: ClientContext): void {
+  registerHome(ctx);
+  ctx.effect(startUpdates, name + '.updates');
   const sidebarRight = (ctx as unknown as { sidebarRight: SidebarRightService }).sidebarRight;
   const sidebarRightTabs = (ctx as unknown as { sidebarRightTabs: SidebarRightTabsService }).sidebarRightTabs;
   const locale = (ctx as unknown as { locale: LocaleService }).locale;
@@ -1830,6 +1869,7 @@ export function apply(ctx: ClientContext): void {
     'ai-visual-data-report.locale',
   );
   const boundT = locale.bind(LOCALE_NAMESPACE);
+  const language = () => updateLocale(locale.getSnapshot?.()?.active ?? locale.getLocale().active);
 
   // 把当前界面语言上报给 Host，工具描述和追加到结论里的指令会跟着切换。
   const reportLocale = (): void => {
@@ -1927,7 +1967,7 @@ export function apply(ctx: ClientContext): void {
       id: 'ai-visual-data-report/artifacts',
       locale: LOCALE_NAMESPACE,
     },
-    (props: KnowledgeTailProps) => <ArtifactsTurnTail {...props} openPreview={openPreview} />,
+    (props: KnowledgeTailProps) => <ArtifactsTurnTail {...props} openPreview={openPreview} lang={language()} />,
   ));
 
   ctx.effect(() => sidebarRightTabs.register({
@@ -2093,7 +2133,7 @@ export function apply(ctx: ClientContext): void {
   const pluginConfigSlots = ctx.slots as unknown as PluginConfigSlots;
   pluginConfigSlots.inject('plugins.bundle.config', () => pluginConfigSlots.register(
     { name: 'plugins.bundle.config', key: 'dsh-ai-visual-data-report', locale: LOCALE_NAMESPACE },
-    (props) => <DomeryAccountSettings
+    (props) => <><DomeryAccountSettings
       t={props.t}
       getLocaleId={() => {
         try {
@@ -2102,7 +2142,7 @@ export function apply(ctx: ClientContext): void {
           return undefined;
         }
       }}
-    />,
+    /><Preferences t={{ lang: language() }} /></>,
   ));
 
   // 从列表或详情页启用插件后，未登录就给出登录入口；已登录会自动收起。

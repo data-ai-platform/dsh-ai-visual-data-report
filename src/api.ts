@@ -256,7 +256,7 @@ export function makeDomeryApi(
     const form = new FormData();
     form.append(
       'file',
-      new Blob([file.bytes as unknown as BlobPart], { type: file.contentType ?? 'application/octet-stream' }),
+      new Blob([new Uint8Array(file.bytes)], { type: file.contentType ?? 'application/octet-stream' }),
       file.fileName,
     );
     if (params.repoId) form.append('repoId', params.repoId);

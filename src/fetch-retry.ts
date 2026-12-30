@@ -39,7 +39,7 @@ function wait(ms: number, signal?: AbortSignal | null): Promise<void> {
 }
 
 export async function fetchWithRetry(
-  input: RequestInfo | URL,
+  input: Parameters<typeof fetch>[0],
   init?: RequestInit,
   options: FetchRetryOptions = {},
 ): Promise<Response> {

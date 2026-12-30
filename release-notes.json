@@ -1,0 +1,20 @@
+[
+  {
+    "version": "1.2.5",
+    "level": "feature",
+    "text": {
+      "en": "Review plugin updates together in new chats. Updates wait while a report is being generated.",
+      "zh": "新会话可集中查看插件更新。生成报告时，更新会等待任务完成。",
+      "zh-Hant": "新對話可集中查看外掛更新。產生報告時，更新會等候任務完成。",
+      "ja": "新しいチャットで各プラグインの更新をまとめて確認できます。レポートの生成中は更新を待機します。",
+      "ko": "새 대화에서 플러그인 업데이트를 한눈에 확인하세요. 보고서 생성 중에는 업데이트가 대기합니다.",
+      "es": "Consulta las actualizaciones en un solo lugar al iniciar un chat. Se aplazan mientras se genera un informe.",
+      "fr": "Retrouvez les mises à jour dans chaque nouvelle discussion. Elles attendent la fin de la génération du rapport.",
+      "de": "Neue Chats zeigen alle Plugin-Updates zusammen an. Updates warten, bis der Bericht erstellt ist.",
+      "pt": "Consulte as atualizações em conjunto nas novas conversas. Elas aguardam a geração do relatório.",
+      "ru": "В новом чате видны обновления всех плагинов. Они ждут завершения создания отчёта.",
+      "id": "Lihat semua pembaruan plugin di obrolan baru. Pembaruan menunggu hingga laporan selesai dibuat.",
+      "vi": "Xem các bản cập nhật trong cuộc trò chuyện mới. Quá trình cập nhật sẽ chờ báo cáo được tạo xong."
+    }
+  }
+]
