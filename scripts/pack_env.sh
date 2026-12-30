@@ -9,7 +9,7 @@ case "$env_name" in
     version_suffix="-test.1"
     ;;
   prod)
-    base_url="https://domery.ai"
+    base_url="https://axirow.ai"
     version_suffix=""
     ;;
   *)
@@ -57,5 +57,5 @@ PY
 
 # 测试包打包后恢复工作区的生产构建，避免误装/误测时使用测试域名。
 if [[ "$env_name" == "test" ]]; then
-  DOMERY_BASE_URL="https://domery.ai" bash scripts/build.sh >/dev/null
+  DOMERY_BASE_URL="https://axirow.ai" bash scripts/build.sh >/dev/null
 fi

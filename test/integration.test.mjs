@@ -10,9 +10,9 @@ const config = {
   oauthClientId: 'deepseek-harness',
   oauthScope: 'skills',
   oauthRedirectUri: 'http://127.0.0.1:63164/domery/oauth/callback',
-  tokenPageUrl: 'https://domery.ai/skills-token',
-  knowledgeUrl: 'https://domery.ai/knowledge',
-  platformUrlPrefix: 'https://domery.ai/ai-chat?conversation=',
+  tokenPageUrl: 'https://axirow.ai/skills-token',
+  knowledgeUrl: 'https://axirow.ai/knowledge',
+  platformUrlPrefix: 'https://axirow.ai/ai-chat?conversation=',
   tokenFile: '/tmp/domery-integration/token',
   pollIntervalMs: 5,
   maxWaitMs: 500,
@@ -51,19 +51,19 @@ function fakeContext() {
 
 test('Config schema 解析默认值', () => {
   const parsed = Config({});
-  assert.equal(parsed.apiUrl, 'https://domery.ai/external/abi_shakespeare/openapi/open/skills');
+  assert.equal(parsed.apiUrl, 'https://axirow.ai/external/abi_shakespeare/openapi/open/skills');
   assert.equal(parsed.tokenFile, '~/.dsh/ai-visual-data-report/token');
   assert.equal(parsed.pollIntervalMs, 5000);
   assert.equal(parsed.maxWaitMs, 1800000);
   assert.equal(
     parsed.fileUploadUrl,
-    'https://domery.ai/external/abi_shakespeare/openapi/open/file_upload',
+    'https://axirow.ai/external/abi_shakespeare/openapi/open/file_upload',
   );
   assert.equal(parsed.fileUploadTimeoutMs, 120000);
-  assert.equal(parsed.oauthAuthorizeUrl, 'https://domery.ai/connect/authorize');
+  assert.equal(parsed.oauthAuthorizeUrl, 'https://axirow.ai/connect/authorize');
   assert.equal(
     parsed.oauthTokenUrl,
-    'https://domery.ai/external/abi_shakespeare/oauth/token',
+    'https://axirow.ai/external/abi_shakespeare/oauth/token',
   );
   assert.equal(parsed.oauthClientId, 'deepseek-harness');
   assert.equal(parsed.oauthScope, 'skills');

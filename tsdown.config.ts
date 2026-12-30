@@ -1,5 +1,5 @@
 const PLUGIN_ID = 'dsh-ai-visual-data-report';
-const BASE_URL = (process.env.DOMERY_BASE_URL || 'https://domery.ai').replace(/\/+$/, '');
+const BASE_URL = (process.env.DOMERY_BASE_URL || 'https://axirow.ai').replace(/\/+$/, '');
 const DEFINE = {
   'process.env.DOMERY_BASE_URL': JSON.stringify(BASE_URL),
 };

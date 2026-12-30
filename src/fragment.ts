@@ -6,9 +6,9 @@
  */
 
 /**
- * 环境域名：默认生产域名 https://domery.ai，构建时可通过 DOMERY_BASE_URL 注入（tsdown define）。
+ * 环境域名：默认生产域名 https://axirow.ai，构建时可通过 DOMERY_BASE_URL 注入（tsdown define）。
  */
-export const DOMERY_BASE_URL = (process.env.DOMERY_BASE_URL || 'https://domery.ai')
+export const DOMERY_BASE_URL = (process.env.DOMERY_BASE_URL || 'https://axirow.ai')
   .replace(/\/+$/, '');
 export const TOKEN_PAGE_URL = `${DOMERY_BASE_URL}/skills-token`;
 export const KNOWLEDGE_PAGE_URL = `${DOMERY_BASE_URL}/knowledge`;
