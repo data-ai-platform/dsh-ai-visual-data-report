@@ -9,7 +9,6 @@ import {
   domeryMetaFrom,
   KNOWLEDGE_PAGE_URL,
   PLATFORM_URL_PREFIX,
-  TOKEN_PAGE_URL,
   type DomeryArtifactType,
   type DomeryMeta,
   type DomeryOAuthStatus,
@@ -291,9 +290,6 @@ function MetaBody({
       return <div>
         <div style={muted}>{meta.hasToken ? t('tokenReady') : t('tokenMissing')}</div>
         <div style={mono}>{meta.tokenFile}</div>
-        {!meta.hasToken && <div style={{ marginTop: 6 }}>
-          <a style={link} href={TOKEN_PAGE_URL} target="_blank" rel="noreferrer">{t('openTokenPage')}</a>
-        </div>}
       </div>;
 
     case 'domery-oauth':
@@ -460,9 +456,6 @@ function MetaBody({
       return <div>
         <div style={muted}>{meta.tool}</div>
         <div>{meta.message}</div>
-        {meta.errorKind === 'auth' && <div style={{ marginTop: 8 }}>
-          <a style={link} href={meta.tokenPageUrl} target="_blank" rel="noreferrer">{t('retryToken')}</a>
-        </div>}
       </div>;
   }
 }

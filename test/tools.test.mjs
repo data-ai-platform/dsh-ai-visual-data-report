@@ -15,7 +15,6 @@ const config = {
   oauthClientId: 'deepseek-harness',
   oauthScope: 'skills',
   oauthRedirectUri: 'http://127.0.0.1:63164/domery/oauth/callback',
-  tokenPageUrl: 'https://axirow.ai/skills-token',
   knowledgeUrl: 'https://axirow.ai/knowledge',
   platformUrlPrefix: 'https://axirow.ai/ai-chat?conversation=',
   tokenFile,
@@ -103,11 +102,12 @@ test('工具清单、输出契约与 pending 卡片', () => {
   }
 });
 
-test('无 token 时给出取 token 引导', async () => {
+test('无 token 时给出 OAuth 登录引导', async () => {
   fakeFetch = respond(REPOS);
   const args = {};
   const value = await tools.list_repos.execute(args, exec());
-  assert.match(value.text, /skills-token/);
+  assert.match(value.text, /oauth_login/);
+  assert.doesNotMatch(value.text, /skills-token/);
   assert.equal(metaOf(tools.list_repos, args, value).kind, 'domery-token');
   assert.equal(metaOf(tools.list_repos, args, value).hasToken, false);
   assert.equal(tools.list_repos.output.render(args, value)[0].text, value.text);
@@ -527,10 +527,12 @@ test('401 返回结构化鉴权错误；参数错误抛异常', async () => {
   fakeFetch = respond({ message: 'unauthorized' }, 401);
   const args = {};
   const value = await tools.list_repos.execute(args, exec());
-  assert.match(value.text, /skills-token/);
+  assert.match(value.text, /oauth_login/);
+  assert.doesNotMatch(value.text, /skills-token/);
   const meta = metaOf(tools.list_repos, args, value);
   assert.equal(meta.kind, 'domery-error');
   assert.equal(meta.errorKind, 'auth');
+  assert.equal('tokenPageUrl' in meta, false);
   await assert.rejects(() => tools.ask.execute({ question: '' }, exec()), /question 是必填参数/);
 });
 

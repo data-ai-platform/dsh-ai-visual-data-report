@@ -20,7 +20,6 @@ const config = {
   oauthClientId: 'deepseek-harness',
   oauthScope: 'skills',
   oauthRedirectUri: '',
-  tokenPageUrl: 'https://axirow.ai/skills-token',
   knowledgeUrl: 'https://axirow.ai/knowledge',
   platformUrlPrefix: 'https://axirow.ai/ai-chat?conversation=',
   tokenFile,

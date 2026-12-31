@@ -10,7 +10,6 @@ const config = {
   oauthClientId: 'deepseek-harness',
   oauthScope: 'skills',
   oauthRedirectUri: 'http://127.0.0.1:63164/domery/oauth/callback',
-  tokenPageUrl: 'https://axirow.ai/skills-token',
   knowledgeUrl: 'https://axirow.ai/knowledge',
   platformUrlPrefix: 'https://axirow.ai/ai-chat?conversation=',
   tokenFile: '/tmp/domery-integration/token',
@@ -61,10 +60,7 @@ test('Config schema 解析默认值', () => {
   );
   assert.equal(parsed.fileUploadTimeoutMs, 120000);
   assert.equal(parsed.oauthAuthorizeUrl, 'https://axirow.ai/connect/authorize');
-  assert.equal(
-    new URL(parsed.tokenPageUrl).searchParams.get('dsh-plugin-name'),
-    'dsh-ai-visual-data-report',
-  );
+  assert.equal('tokenPageUrl' in parsed, false, '不再提供 Token 页面配置');
   assert.equal(
     parsed.oauthTokenUrl,
     'https://axirow.ai/external/abi_shakespeare/oauth/token',
@@ -123,7 +119,7 @@ test('apply: 11 工具 + 1 SkillProvider + 1 系统提示段落', async () => {
   assert.match(skill.content, /make_html/);
   assert.match(skill.content, /make_illustration_report/);
   assert.match(skill.content, /fetch_artifact/);
-  assert.match(skill.content, /skills-token/);
+  assert.doesNotMatch(skill.content, /skills-token/);
 });
 
 function fakeContextWithWebServices() {

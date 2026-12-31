@@ -4,7 +4,7 @@ import {
   type SkillDefinition,
   type SkillProvider,
 } from '@deepseek-ai/dsh-skill';
-import { KNOWLEDGE_PAGE_URL, PLATFORM_URL_PREFIX, TOKEN_PAGE_URL } from './fragment.ts';
+import { KNOWLEDGE_PAGE_URL, PLATFORM_URL_PREFIX } from './fragment.ts';
 
 const PROVIDER_NAME = 'ai-visual-data-report';
 const SKILL_NAME = 'data-analysis';
@@ -94,7 +94,7 @@ ${PLATFORM_URL_PREFIX}<conversation_id>
 ## Token 流程
 
 需要登录时，优先调用 \`oauth_login\` 发起 OAuth2 授权。授权按钮由卡片展示，不要向用户展开回调地址或链接参数，并结束本轮；用户完成浏览器授权后调用 \`oauth_login_wait\` 检查结果，成功后 token 会自动保存，继续原问题。
-也可以打开 ${TOKEN_PAGE_URL} 复制个人 token 交给助手，助手调用 \`set_token\` 保存。
+如果用户直接提供个人 Token，也可以调用 \`set_token\` 保存。
 工具返回鉴权失败时，重新走上述登录流程。
 
 ## 异常处理
