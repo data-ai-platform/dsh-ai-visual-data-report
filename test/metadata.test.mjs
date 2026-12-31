@@ -112,7 +112,7 @@ test('报告样式选择器与左侧「报告产物」面板：客户端注册�
   assert.match(source, /ArtifactPreviewView/, '面板内预览应复用 ArtifactPreviewView');
   assert.match(source, /t\('artifactsTabOverview'\)/, '面板顶部必须有「总览」tab');
   assert.match(source, /setActiveTab\(artifactTabKey\(item\)\)/, '每个产物应有自己的 tab，点击直接预览');
-  assert.match(source, /\/api\/ai-visual-data-report\/artifacts/, '面板读取产物列表接口');
+  assert.match(source, /'visual-report': '\/api\/ai-visual-data-report'/, '面板按来源读取产物列表接口');
 
   const zh = readJson('locale/zh.json').messages;
   const en = readJson('locale/en.json').messages;
@@ -129,12 +129,12 @@ test('报告样式选择器与左侧「报告产物」面板：客户端注册�
     assert.equal(zh[id], zhLabel, id);
     assert.equal(en[id], enLabel, id);
   }
-  for (const key of ['panelLabel', 'artifactsPageTitle', 'artifactsRefresh', 'artifactsLoading', 'artifactsEmpty',
-    'artifactsLoadError', 'artifactsRemove', 'artifactsCount', 'artifactsTabOverview', 'styleLabel', 'styleDefault', 'styleSelectHint']) {
+  for (const key of ['panelLabel', 'artifactsPageTitle', 'artifactTypeTabsAria', 'artifactsRefresh', 'artifactsLoading', 'artifactsEmpty',
+    'artifactsEmptyForType', 'artifactsLoadError', 'artifactsRemove', 'artifactsCount', 'artifactsTabOverview', 'styleLabel', 'styleDefault', 'styleSelectHint']) {
     assert.ok(zh[key], `zh.${key}`);
     assert.ok(en[key], `en.${key}`);
   }
-  assert.equal(zh.panelLabel, '报告产物');
+  assert.equal(zh.panelLabel, '看板');
 });
 
 test('数据语义库页与共享看板：独立安装提供两个入口，dashboard 存在时共用入口并嵌入看板', () => {

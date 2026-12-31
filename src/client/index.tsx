@@ -1,7 +1,7 @@
 import { createPluginUpdates, updateLocale } from '@data-ai-platform/dsh-plugin-sdk/client';
 import { version } from '../../package.json';
 import history from '../../release-notes.json';
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client';
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client';
@@ -16,6 +16,13 @@ import {
 } from '../fragment.ts';
 import { normalizeReportStyle, REPORT_STYLES } from '../styles.ts';
 import { fetchWithRetry } from '../fetch-retry.ts';
+import {
+  clearArtifactEntryRequest,
+  getArtifactEntryRequest,
+  requestArtifactEntry,
+  subscribeArtifactEntryRequests,
+} from '../artifact-entry.ts';
+import { parseDashboardDeepLinkTarget } from '../deep-link.ts';
 import {
   PlatformAccountBar,
   SkillsPanel,
@@ -170,12 +177,12 @@ function Shell({ title, children }: { title: string; children: ReactNode }) {
 
 function PlatformLink({ url, t }: { url: string; t: Translate }) {
   if (!url) return null;
-  return <a style={link} href={url} target="_blank" rel="noreferrer">{t('viewOnPlatform')}</a>;
+  return <a data-ai-dashboard-external="" style={link} href={url} target="_blank" rel="noreferrer">{t('viewOnPlatform')}</a>;
 }
 
 function PlatformButton({ url, label }: { url: string; label: string }) {
   if (!url) return null;
-  return <a style={outlineButton} href={url} target="_blank" rel="noreferrer">{label}</a>;
+  return <a data-ai-dashboard-external="" style={outlineButton} href={url} target="_blank" rel="noreferrer">{label}</a>;
 }
 
 function artifactTypeLabel(type: DomeryArtifactType, t: Translate): string {
@@ -768,7 +775,7 @@ function ArtifactsTurnTail({ turn, useChat, openPreview, t, lang }: ArtifactsTai
           fileName: meta.fileName,
         })}>{t('artifactPreview')}</button>
         {meta.platformUrl &&
-          <a style={link} href={meta.platformUrl} target="_blank" rel="noreferrer">{t('artifactOpenInPlatform')}</a>}
+          <a data-ai-dashboard-external="" style={link} href={meta.platformUrl} target="_blank" rel="noreferrer">{t('artifactOpenInPlatform')}</a>}
       </div>
     </div>)}
     <Version t={{ lang }} />
@@ -897,7 +904,7 @@ function ArtifactPreviewView({ target, t }: { target: ArtifactPreviewTarget | un
       <span style={{ fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {target.fileName}
       </span>
-      <a style={outlineButton} href={platformUrl} target="_blank" rel="noreferrer">{t('artifactOpenInPlatform')}</a>
+      <a data-ai-dashboard-external="" style={outlineButton} href={platformUrl} target="_blank" rel="noreferrer">{t('artifactOpenInPlatform')}</a>
     </div>
     <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
       {state.status === 'loading' && <div style={{ padding: 16, ...muted }}>{t('previewLoading')}</div>}
@@ -905,7 +912,7 @@ function ArtifactPreviewView({ target, t }: { target: ArtifactPreviewTarget | un
       {state.status === 'unavailable' && <div style={{ padding: 16, ...muted }}>
         {t('previewUnavailable')}
         <div style={{ marginTop: 8 }}>
-          <a style={outlineButton} href={platformUrl} target="_blank" rel="noreferrer">{t('artifactOpenInPlatform')}</a>
+          <a data-ai-dashboard-external="" style={outlineButton} href={platformUrl} target="_blank" rel="noreferrer">{t('artifactOpenInPlatform')}</a>
         </div>
       </div>}
       {state.status === 'html' && <iframe
@@ -1390,12 +1397,26 @@ function DomeryLoginPrompt({
 const PANEL_ID = 'ai-visual-data-report';
 const SEMANTIC_PANEL_ID = 'ai-visual-data-report-semantic';
 const DASHBOARD_VISUAL_REPORT_SLOT = 'ai-dashboard.dashboards.visual-report';
+const DASHBOARD_REPORT_SLOT = 'ai-dashboard.dashboards.html-report';
 const DASHBOARD_SHARED_STYLE_SLOT = 'ai-dashboard.dashboards.shared-style';
 const SHARED_REPORT_STYLE_STORAGE_KEY = 'ai-dashboard.report-style.v1';
 const OVERVIEW_TAB = '__overview__';
 const REPORT_STYLE_STORAGE_KEY = 'ai-visual-data-report.report-style.v1';
 
+type ArtifactSource = 'dashboard' | 'html-report' | 'visual-report';
+const ARTIFACT_API_BASE: Record<ArtifactSource, string> = {
+  dashboard: '/api/ai-dashboard',
+  'html-report': '/api/ai-html-dashboard',
+  'visual-report': '/api/ai-visual-data-report',
+};
+const ARTIFACT_TYPE_TABS: { id: DomeryArtifactType; labelKey: string }[] = [
+  { id: 'html', labelKey: 'artifactTypeHtml' },
+  { id: 'ppt', labelKey: 'artifactTypePpt' },
+  { id: 'illustration', labelKey: 'artifactTypeIllustration' },
+];
+
 type StoredArtifact = {
+  source: ArtifactSource;
   conversationId: string;
   fileName: string;
   sourcePath: string;
@@ -1452,35 +1473,68 @@ type WorkbenchSlots = {
   ): () => void;
 };
 
-function isStoredArtifact(value: unknown): value is StoredArtifact {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const item = value as Record<string, unknown>;
-  return typeof item.conversationId === 'string' && item.conversationId !== ''
-    && typeof item.fileName === 'string' && item.fileName !== '';
+/** 旧记录缺少 artifactType 时按文件扩展名兜底判断产物类型。 */
+function artifactTypeFromName(fileName: string): DomeryArtifactType {
+  const base = fileName.trim().replace(/[?#].*$/u, '').split(/[\\/]/u).pop()?.toLowerCase() ?? '';
+  if (base.endsWith('.pptx') || base.endsWith('.ppt')) return 'ppt';
+  if (['.png', '.jpg', '.jpeg', '.webp', '.svg'].some((extension) => base.endsWith(extension))) {
+    return 'illustration';
+  }
+  return 'html';
 }
 
-async function fetchStoredArtifacts(signal?: AbortSignal): Promise<StoredArtifact[]> {
-  const response = await fetchWithRetry('/api/ai-visual-data-report/artifacts', { signal });
+function artifactFromStored(value: unknown, source: ArtifactSource): StoredArtifact | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const item = value as Record<string, unknown>;
+  const conversationId = typeof item.conversationId === 'string' ? item.conversationId.trim() : '';
+  const fileName = typeof item.fileName === 'string' ? item.fileName.trim() : '';
+  if (!conversationId || !fileName) return undefined;
+  const rawType = typeof item.artifactType === 'string' ? item.artifactType.trim() : '';
+  let artifactType: DomeryArtifactType = 'html';
+  if (source === 'visual-report') {
+    artifactType = rawType === 'ppt' || rawType === 'html' || rawType === 'illustration'
+      ? rawType
+      : artifactTypeFromName(fileName);
+  }
+  return {
+    source,
+    conversationId,
+    fileName,
+    sourcePath: typeof item.sourcePath === 'string' ? item.sourcePath : '',
+    platformUrl: typeof item.platformUrl === 'string' ? item.platformUrl : '',
+    artifactType,
+    title: typeof item.title === 'string' ? item.title : '',
+    createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
+  };
+}
+
+async function fetchSourceArtifacts(source: ArtifactSource, signal?: AbortSignal): Promise<StoredArtifact[]> {
+  const response = await fetchWithRetry(`${ARTIFACT_API_BASE[source]}/artifacts`, { signal });
+  if (response.status === 404) return [];
   const payload = await response.json().catch(() => null) as { artifacts?: unknown; message?: unknown } | null;
   if (!response.ok) {
     throw new Error(typeof payload?.message === 'string' ? payload.message : `HTTP ${response.status}`);
   }
   if (!Array.isArray(payload?.artifacts)) return [];
-  return payload.artifacts.filter(isStoredArtifact).map((item) => ({
-    conversationId: item.conversationId,
-    fileName: item.fileName,
-    sourcePath: typeof item.sourcePath === 'string' ? item.sourcePath : '',
-    platformUrl: typeof item.platformUrl === 'string' ? item.platformUrl : '',
-    artifactType: item.artifactType === 'ppt' || item.artifactType === 'illustration' ? item.artifactType : 'html',
-    title: typeof item.title === 'string' ? item.title : '',
-    createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
-  }));
+  return payload.artifacts
+    .map((entry) => artifactFromStored(entry, source))
+    .filter((item): item is StoredArtifact => item !== undefined);
+}
+
+async function fetchStoredArtifacts(signal?: AbortSignal): Promise<StoredArtifact[]> {
+  const sources: ArtifactSource[] = ['dashboard', 'html-report', 'visual-report'];
+  const lists = await Promise.all(sources.map((source) => fetchSourceArtifacts(source, signal)));
+  return lists.flat().sort((a, b) => {
+    const left = Date.parse(a.createdAt);
+    const right = Date.parse(b.createdAt);
+    return (Number.isFinite(right) ? right : 0) - (Number.isFinite(left) ? left : 0);
+  });
 }
 
 async function removeStoredArtifact(item: StoredArtifact): Promise<void> {
   const query = `conversationId=${encodeURIComponent(item.conversationId)}`
     + `&fileName=${encodeURIComponent(item.fileName)}`;
-  const response = await fetchWithRetry(`/api/ai-visual-data-report/artifacts?${query}`, { method: 'DELETE' });
+  const response = await fetchWithRetry(`${ARTIFACT_API_BASE[item.source]}/artifacts?${query}`, { method: 'DELETE' });
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { message?: unknown } | null;
     throw new Error(typeof payload?.message === 'string' ? payload.message : `HTTP ${response.status}`);
@@ -1498,7 +1552,7 @@ function formatArtifactTime(value: string): string {
 }
 
 function artifactTabKey(item: StoredArtifact): string {
-  return `${item.conversationId}:${item.fileName}`;
+  return `${item.source}:${item.conversationId}:${item.fileName}`;
 }
 
 function artifactTitle(item: StoredArtifact): string {
@@ -1534,7 +1588,13 @@ function ArtifactsPanel({ t, active = true }: { t: Translate; active?: boolean }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const [artifactType, setArtifactType] = useState<DomeryArtifactType>('html');
   const [activeTab, setActiveTab] = useState<string>(OVERVIEW_TAB);
+  const pendingArtifact = useSyncExternalStore(
+    subscribeArtifactEntryRequests,
+    getArtifactEntryRequest,
+    getArtifactEntryRequest,
+  );
 
   useEffect(() => {
     if (!active) return undefined;
@@ -1562,23 +1622,92 @@ function ArtifactsPanel({ t, active = true }: { t: Translate; active?: boolean }
     }
   }, [artifacts, activeTab]);
 
+  // 会话链接被捕获后，切到对应产物类型并选中该产物。
+  useEffect(() => {
+    if (!active || loading || error || pendingArtifact === undefined) return;
+    const match = artifacts.find((item) => item.conversationId === pendingArtifact.conversationId
+      && (pendingArtifact.fileName === undefined || item.fileName === pendingArtifact.fileName));
+    if (match !== undefined) {
+      setArtifactType(match.artifactType);
+      setActiveTab(artifactTabKey(match));
+      clearArtifactEntryRequest(pendingArtifact.token);
+      return;
+    }
+    if (pendingArtifact.fileName) {
+      const inferredType = artifactTypeFromName(pendingArtifact.fileName);
+      const fallback: StoredArtifact = {
+        source: inferredType === 'html' ? 'html-report' : 'visual-report',
+        artifactType: inferredType,
+        conversationId: pendingArtifact.conversationId,
+        fileName: pendingArtifact.fileName,
+        sourcePath: '',
+        platformUrl: '',
+        title: pendingArtifact.fileName,
+        createdAt: '',
+      };
+      setArtifacts((current) => current.some((item) => artifactTabKey(item) === artifactTabKey(fallback))
+        ? current
+        : [fallback, ...current]);
+      setArtifactType(inferredType);
+      setActiveTab(artifactTabKey(fallback));
+    }
+    clearArtifactEntryRequest(pendingArtifact.token);
+  }, [active, artifacts, error, loading, pendingArtifact]);
+
   async function remove(item: StoredArtifact) {
     setError('');
     try {
       await removeStoredArtifact(item);
       setArtifacts((current) => current.filter((entry) =>
-        !(entry.conversationId === item.conversationId && entry.fileName === item.fileName)));
+        !(entry.source === item.source
+          && entry.conversationId === item.conversationId
+          && entry.fileName === item.fileName)));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
   }
 
+  const counts: Record<DomeryArtifactType, number> = { html: 0, ppt: 0, illustration: 0 };
+  for (const item of artifacts) counts[item.artifactType] += 1;
+  const visible = artifacts.filter((item) => item.artifactType === artifactType);
   const current = activeTab === OVERVIEW_TAB
     ? undefined
     : artifacts.find((item) => artifactTabKey(item) === activeTab);
 
   return (
     <div style={{ boxSizing: 'border-box', height: '100%', display: 'flex', flexDirection: 'column', color: 'var(--dsw-alias-label-primary, #1f2329)' }}>
+      <div
+        role="tablist"
+        aria-label={t('artifactTypeTabsAria')}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 2,
+          padding: '0 20px',
+          borderBottom: '1px solid var(--dsw-alias-border-l1)',
+          overflowX: 'auto',
+          flex: 'none',
+        }}
+      >
+        {ARTIFACT_TYPE_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={artifactType === tab.id}
+            style={artifactsTabStyle(artifactType === tab.id)}
+            onClick={() => {
+              setArtifactType(tab.id);
+              setActiveTab(OVERVIEW_TAB);
+            }}
+          >
+            {t(tab.labelKey)}
+            <span style={{ marginInlineStart: 4, fontSize: 11, color: 'var(--dsw-alias-label-secondary, #8a929e)' }}>
+              {counts[tab.id]}
+            </span>
+          </button>
+        ))}
+      </div>
       <div style={{
         display: 'flex',
         alignItems: 'center',
@@ -1593,7 +1722,7 @@ function ArtifactsPanel({ t, active = true }: { t: Translate; active?: boolean }
           style={artifactsTabStyle(activeTab === OVERVIEW_TAB)}
           onClick={() => setActiveTab(OVERVIEW_TAB)}
         >{t('artifactsTabOverview')}</button>
-        {artifacts.map((item) => (
+        {visible.map((item) => (
           <button
             key={artifactTabKey(item)}
             type="button"
@@ -1611,32 +1740,54 @@ function ArtifactsPanel({ t, active = true }: { t: Translate; active?: boolean }
       </div>
 
       {current ? (
-        <div style={{ flex: 1, minHeight: 0 }}>
-          <ArtifactPreviewView
-            key={artifactTabKey(current)}
-            target={{
-              conversationId: current.conversationId,
-              artifactType: current.artifactType,
-              fileName: current.fileName,
-            }}
-            t={t}
-          />
-        </div>
+        current.source === 'visual-report' ? (
+          <div style={{ flex: 1, minHeight: 0 }}>
+            <ArtifactPreviewView
+              key={artifactTabKey(current)}
+              target={{
+                conversationId: current.conversationId,
+                artifactType: current.artifactType,
+                fileName: current.fileName,
+              }}
+              t={t}
+            />
+          </div>
+        ) : (
+          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '8px 14px',
+              borderBottom: '1px solid var(--dsw-alias-border-l1)',
+              flex: 'none',
+            }}>
+              <span style={{ fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {artifactTitle(current)}
+              </span>
+              {current.platformUrl && <a style={{ ...outlineButton, marginInlineStart: 'auto' }} href={current.platformUrl} target="_blank" rel="noreferrer">
+                {t('artifactOpenInPlatform')}
+              </a>}
+            </div>
+            <iframe
+              title={artifactTitle(current)}
+              src={`${ARTIFACT_API_BASE[current.source]}/artifact/html?conversationId=${encodeURIComponent(current.conversationId)}&fileName=${encodeURIComponent(current.fileName)}`}
+              sandbox="allow-scripts allow-popups allow-forms"
+              referrerPolicy="no-referrer"
+              style={{ flex: 1, width: '100%', minHeight: 0, border: 0, display: 'block', background: '#fff' }}
+            />
+          </div>
+        )
       ) : (
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '24px 32px' }}>
           <div style={{ maxWidth: 880, margin: '0 auto' }}>
-            <h1 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 600 }}>{t('artifactsPageTitle')}</h1>
-            <div style={{ ...muted, marginBottom: 14 }}>
-              {t('artifactsPageHint')}
-              {artifacts.length > 0 ? ` · ${t('artifactsCount', { total: artifacts.length })}` : ''}
-            </div>
             {error && <div style={{ ...card, marginBottom: 10, color: 'var(--dsw-alias-state-error-primary, #dc2626)' }}>
               {t('artifactsLoadError')}: {error}
             </div>}
-            {!loading && !error && artifacts.length === 0 && <div style={card}>
-              <div style={muted}>{t('artifactsEmpty')}</div>
+            {!loading && !error && visible.length === 0 && <div style={card}>
+              <div style={muted}>{t('artifactsEmptyForType', { type: artifactTypeLabel(artifactType, t) })}</div>
             </div>}
-            {artifacts.map((item) => <div key={artifactTabKey(item)} style={{ ...card, marginBottom: 10 }}>
+            {visible.map((item) => <div key={artifactTabKey(item)} style={{ ...card, marginBottom: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <span style={badge}>{artifactTypeLabel(item.artifactType, t)}</span>
                 <span style={{ fontWeight: 600, wordBreak: 'break-all' }}>{artifactTitle(item)}</span>
@@ -1647,7 +1798,7 @@ function ArtifactsPanel({ t, active = true }: { t: Translate; active?: boolean }
               {item.createdAt && <div style={{ ...muted, marginTop: 4 }}>{formatArtifactTime(item.createdAt)}</div>}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                 <button type="button" style={button} onClick={() => setActiveTab(artifactTabKey(item))}>{t('artifactPreview')}</button>
-                {item.platformUrl && <a style={outlineButton} href={item.platformUrl} target="_blank" rel="noreferrer">
+                {item.platformUrl && <a data-ai-dashboard-external="" style={outlineButton} href={item.platformUrl} target="_blank" rel="noreferrer">
                   {t('artifactOpenInPlatform')}
                 </a>}
                 <button type="button" style={{ ...button, marginInlineStart: 'auto' }} onClick={() => void remove(item)}>
@@ -1775,12 +1926,17 @@ function readSharedReportStyle(): string {
 }
 
 async function reportStyleToHost(style: string): Promise<void> {
+  const init = {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ style }),
+  };
   try {
-    await fetchWithRetry('/api/ai-visual-data-report/style', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ style }),
-    });
+    await Promise.allSettled([
+      fetchWithRetry('/api/ai-visual-data-report/style', init),
+      // 独立安装且 html-report 共存时，visual-report 的样式选择器同时驱动 HTML 报告样式。
+      fetchWithRetry('/api/ai-html-dashboard/style', init),
+    ]);
   } catch {
     // 上报失败不影响界面；下一次选择会重试。
   }
@@ -2009,6 +2165,29 @@ export function apply(ctx: ClientContext): void {
     let embeddedDispose: (() => void) | undefined;
     let styleDispose: (() => void) | undefined;
 
+    const onDeepLinkClick = (event: MouseEvent): void => {
+      if (sharedActive) return;
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (!(link instanceof HTMLAnchorElement)) return;
+      if (link.closest('[data-ai-dashboard-external]')) return;
+      const deepLink = parseDashboardDeepLinkTarget(link.href);
+      if (deepLink === undefined) return;
+      event.preventDefault();
+      event.stopPropagation();
+      requestArtifactEntry(deepLink.artifact);
+      try {
+        const layout = (ctx as unknown as {
+          get?: (name: string, strict?: boolean) => unknown;
+        }).get?.('layout') as { selectPanel?: (panelId: string | null) => void } | undefined;
+        if (typeof layout?.selectPanel === 'function') layout.selectPanel(PANEL_ID);
+      } catch {
+        // 宿主不支持切换面板时保持当前页面。
+      }
+    };
+    document.addEventListener('click', onDeepLinkClick, true);
+
     const stopStandalone = (): void => {
       const stop = standaloneDispose;
       standaloneDispose = undefined;
@@ -2018,7 +2197,11 @@ export function apply(ctx: ClientContext): void {
     const startStandalone = (): void => {
       if (disposed || sharedActive || standaloneDispose) return;
       const stopSemanticMain = pluginSlots.inject('main', () => pluginSlots.register(
-        { name: 'main', key: SEMANTIC_PANEL_ID, locale: LOCALE_NAMESPACE },
+        {
+          name: 'main',
+          key: SEMANTIC_PANEL_ID,
+          locale: LOCALE_NAMESPACE,
+        },
         (props: MainPanelProps) => <SemanticAssetsPage
           {...props}
           getLocaleId={() => {
@@ -2043,7 +2226,11 @@ export function apply(ctx: ClientContext): void {
         SemanticPanelIcon,
       ));
       const stopArtifactsMain = pluginSlots.inject('main', () => pluginSlots.register(
-        { name: 'main', key: PANEL_ID, locale: LOCALE_NAMESPACE },
+        {
+          name: 'main', key: PANEL_ID, locale: LOCALE_NAMESPACE,
+          // 独立安装时也充当共享看板宿主，html-report 检测到后复用本面板而不再注册自己的入口。
+          children: { [DASHBOARD_REPORT_SLOT]: { kind: 'single', scope: 'root' } },
+        },
         (props: MainPanelProps) => <StandaloneArtifactsPanel {...props} />,
       ));
       const stopArtifactsSidebar = pluginSlots.inject('sidebar.panellist', () => pluginSlots.register(
@@ -2110,6 +2297,7 @@ export function apply(ctx: ClientContext): void {
     if (!styleSyncActive) startStyleSelector();
 
     return () => {
+      document.removeEventListener('click', onDeepLinkClick, true);
       disposed = true;
       stopShared();
       stopStyleSync();
