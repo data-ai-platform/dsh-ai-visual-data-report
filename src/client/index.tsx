@@ -24,6 +24,13 @@ import {
 } from '../artifact-entry.ts';
 import { parseDashboardDeepLinkTarget } from '../deep-link.ts';
 import {
+  getVisualReportUiSettings,
+  resetVisualReportUiSettings,
+  subscribeVisualReportUiSettings,
+  updateVisualReportUiSettings,
+  type VisualReportUiSettings,
+} from '../ui-settings.ts';
+import {
   PlatformAccountBar,
   SkillsPanel,
 } from './skills-panel.tsx';
@@ -2006,6 +2013,117 @@ function ReportStyleSelect({ t }: { t: Translate }) {
   );
 }
 
+type SlotInjection = (callback: () => () => void) => () => void;
+
+/** 按界面入口设置注册/注销侧边栏固定入口；关闭后主面板与工具仍保留。 */
+function syncOptionalSlot(
+  inject: SlotInjection,
+  subscribe: (listener: () => void) => () => void,
+  enabled: () => boolean,
+  register: () => () => void,
+): () => void {
+  let stopInjection: (() => void) | undefined;
+  let stopRegistration: (() => void) | undefined;
+  const stop = () => {
+    const stopReg = stopRegistration;
+    stopRegistration = undefined;
+    stopReg?.();
+    const stopInject = stopInjection;
+    stopInjection = undefined;
+    stopInject?.();
+  };
+  const sync = () => {
+    if (enabled()) {
+      if (!stopInjection) {
+        stopInjection = inject(() => {
+          const stopReg = stopRegistration;
+          stopRegistration = undefined;
+          stopReg?.();
+          stopRegistration = register();
+          return () => {
+            const stopCurrent = stopRegistration;
+            stopRegistration = undefined;
+            stopCurrent?.();
+          };
+        });
+      }
+    } else {
+      stop();
+    }
+  };
+  const unsubscribe = subscribe(sync);
+  sync();
+  return () => {
+    unsubscribe();
+    stop();
+  };
+}
+
+const VISUAL_REPORT_UI_SETTING_ROWS: Array<{ key: keyof VisualReportUiSettings; labelKey: string }> = [
+  { key: 'sidebarSemantic', labelKey: 'uiSettingSidebarSemantic' },
+  { key: 'sidebarDynamic', labelKey: 'uiSettingSidebarDynamic' },
+];
+
+/** 插件详情页的界面入口开关：取消固定本插件添加的左侧边栏入口，不停用插件。 */
+function VisualReportInterfaceSettings({ t }: { t: Translate }) {
+  const settings = useSyncExternalStore(
+    subscribeVisualReportUiSettings,
+    getVisualReportUiSettings,
+    getVisualReportUiSettings,
+  );
+  return (
+    <section
+      aria-label={t('uiSettingsTitle')}
+      style={{
+        display: 'grid',
+        gap: 10,
+        paddingTop: 14,
+        borderTop: '1px solid var(--dsw-alias-border-l1)',
+        minWidth: 0,
+      }}
+    >
+      <div>
+        <div style={{ fontSize: 13, lineHeight: '20px', fontWeight: 600 }}>{t('uiSettingsTitle')}</div>
+        <div style={{ ...muted, marginTop: 2 }}>{t('uiSettingsHint')}</div>
+      </div>
+      <div style={{ display: 'grid', gap: 6 }}>
+        {VISUAL_REPORT_UI_SETTING_ROWS.map((row) => (
+          <label
+            key={row.key}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              fontSize: 12.5,
+              lineHeight: '20px',
+              cursor: 'pointer',
+              color: 'var(--dsw-alias-label-primary, #1f2329)',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={settings[row.key]}
+              onChange={(event) => {
+                updateVisualReportUiSettings({ [row.key]: event.target.checked } as Partial<VisualReportUiSettings>);
+              }}
+            />
+            <span>{t(row.labelKey)}</span>
+          </label>
+        ))}
+      </div>
+      <div>
+        <button
+          type="button"
+          onClick={() => { resetVisualReportUiSettings(); }}
+          style={{ ...outlineButton, padding: '3px 9px' }}
+        >
+          {t('uiSettingsReset')}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export function apply(ctx: ClientContext): void {
   registerHome(ctx);
   ctx.effect(startUpdates, name + '.updates');
@@ -2215,16 +2333,21 @@ export function apply(ctx: ClientContext): void {
           onAskRecommended={openConversationWithRecommendedQuestion}
         />,
       ));
-      const stopSemanticSidebar = pluginSlots.inject('sidebar.panellist', () => pluginSlots.register(
-        {
-          name: 'sidebar.panellist',
-          id: SEMANTIC_PANEL_ID,
-          order: 20,
-          locale: LOCALE_NAMESPACE,
-          label: () => boundT('semanticPanelLabel'),
-        },
-        SemanticPanelIcon,
-      ));
+      const stopSemanticSidebar = syncOptionalSlot(
+        (callback) => pluginSlots.inject('sidebar.panellist', callback),
+        subscribeVisualReportUiSettings,
+        () => getVisualReportUiSettings().sidebarSemantic,
+        () => pluginSlots.register(
+          {
+            name: 'sidebar.panellist',
+            id: SEMANTIC_PANEL_ID,
+            order: 20,
+            locale: LOCALE_NAMESPACE,
+            label: () => boundT('semanticPanelLabel'),
+          },
+          SemanticPanelIcon,
+        ),
+      );
       const stopArtifactsMain = pluginSlots.inject('main', () => pluginSlots.register(
         {
           name: 'main', key: PANEL_ID, locale: LOCALE_NAMESPACE,
@@ -2233,16 +2356,21 @@ export function apply(ctx: ClientContext): void {
         },
         (props: MainPanelProps) => <StandaloneArtifactsPanel {...props} />,
       ));
-      const stopArtifactsSidebar = pluginSlots.inject('sidebar.panellist', () => pluginSlots.register(
-        {
-          name: 'sidebar.panellist',
-          id: PANEL_ID,
-          order: 21,
-          locale: LOCALE_NAMESPACE,
-          label: () => boundT('panelLabel'),
-        },
-        ArtifactsPanelIcon,
-      ));
+      const stopArtifactsSidebar = syncOptionalSlot(
+        (callback) => pluginSlots.inject('sidebar.panellist', callback),
+        subscribeVisualReportUiSettings,
+        () => getVisualReportUiSettings().sidebarDynamic,
+        () => pluginSlots.register(
+          {
+            name: 'sidebar.panellist',
+            id: PANEL_ID,
+            order: 21,
+            locale: LOCALE_NAMESPACE,
+            label: () => boundT('panelLabel'),
+          },
+          ArtifactsPanelIcon,
+        ),
+      );
       standaloneDispose = () => {
         stopSemanticMain();
         stopSemanticSidebar();
@@ -2314,16 +2442,22 @@ export function apply(ctx: ClientContext): void {
   const pluginConfigSlots = ctx.slots as unknown as PluginConfigSlots;
   pluginConfigSlots.inject('plugins.bundle.config', () => pluginConfigSlots.register(
     { name: 'plugins.bundle.config', key: 'dsh-ai-visual-data-report', locale: LOCALE_NAMESPACE },
-    (props) => <><DomeryAccountSettings
-      t={props.t}
-      getLocaleId={() => {
-        try {
-          return locale.getLocale().active;
-        } catch {
-          return undefined;
-        }
-      }}
-    /><Preferences t={{ lang: language() }} /></>,
+    (props) => (
+      <div style={{ display: 'grid', gap: 16, minWidth: 0 }}>
+        <DomeryAccountSettings
+          t={props.t}
+          getLocaleId={() => {
+            try {
+              return locale.getLocale().active;
+            } catch {
+              return undefined;
+            }
+          }}
+        />
+        <VisualReportInterfaceSettings t={props.t} />
+        <Preferences t={{ lang: language() }} />
+      </div>
+    ),
   ));
 
   // 从列表或详情页启用插件后，未登录就给出登录入口；已登录会自动收起。

@@ -130,11 +130,15 @@ test('报告样式选择器与左侧「报告产物」面板：客户端注册�
     assert.equal(en[id], enLabel, id);
   }
   for (const key of ['panelLabel', 'artifactsPageTitle', 'artifactTypeTabsAria', 'artifactsRefresh', 'artifactsLoading', 'artifactsEmpty',
-    'artifactsEmptyForType', 'artifactsLoadError', 'artifactsRemove', 'artifactsCount', 'artifactsTabOverview', 'styleLabel', 'styleDefault', 'styleSelectHint']) {
+    'artifactsEmptyForType', 'artifactsLoadError', 'artifactsRemove', 'artifactsCount', 'artifactsTabOverview', 'styleLabel', 'styleDefault', 'styleSelectHint',
+    'uiSettingsTitle', 'uiSettingsHint', 'uiSettingSidebarSemantic', 'uiSettingSidebarDynamic', 'uiSettingsReset']) {
     assert.ok(zh[key], `zh.${key}`);
     assert.ok(en[key], `en.${key}`);
   }
   assert.equal(zh.panelLabel, '看板');
+  assert.match(source, /function VisualReportInterfaceSettings/, '插件配置页必须提供侧边栏入口设置');
+  assert.match(source, /getVisualReportUiSettings\(\)\.sidebarSemantic/, '数据语义库入口需按设置取消固定');
+  assert.match(source, /getVisualReportUiSettings\(\)\.sidebarDynamic/, '看板入口需按设置取消固定');
 });
 
 test('数据语义库页与共享看板：独立安装提供两个入口，dashboard 存在时共用入口并嵌入看板', () => {
