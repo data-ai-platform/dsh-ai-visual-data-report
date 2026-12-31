@@ -139,10 +139,10 @@ const styles = {
     whiteSpace: 'nowrap',
   } as CSSProperties,
   primaryButton: {
-    border: '0.5px solid transparent',
+    border: '0.5px solid var(--ai-primary-button-border, transparent)',
     borderRadius: 7,
-    background: colors.brand,
-    color: 'var(--dsw-alias-label-primary-foreground, #fff)',
+    background: 'var(--ai-primary-button-bg, var(--dsw-alias-brand-primary))',
+    color: 'var(--ai-primary-button-fg, var(--dsw-alias-label-primary-foreground, #fff))',
     cursor: 'pointer',
     fontFamily: 'inherit',
     fontSize: 12,
@@ -392,16 +392,10 @@ function useDarkTheme(): boolean {
 }
 
 function GoConversationButton({ t, onClick }: { t: Translate; onClick: () => void }) {
-  const dark = useDarkTheme();
   return (
     <button
       type="button"
-      style={dark ? {
-        ...styles.primaryButton,
-        background: 'var(--dsw-alias-button-primary-dimmed)',
-        color: 'var(--dsw-alias-label-primary)',
-        borderColor: 'var(--dsw-alias-border-l2)',
-      } : styles.primaryButton}
+      style={styles.primaryButton}
       title={t('repoGoConversationHint')}
       onClick={onClick}
     >
@@ -2247,6 +2241,12 @@ export function SkillsPanel({
   onGoConversation?: (repoId: string) => void;
   onAskRecommended?: (repoId: string, question: string) => void;
 }) {
+  const dark = useDarkTheme();
+  const themeVars = dark ? {
+    '--ai-primary-button-bg': 'var(--dsw-alias-button-primary-dimmed)',
+    '--ai-primary-button-fg': 'var(--dsw-alias-label-primary)',
+    '--ai-primary-button-border': 'var(--dsw-alias-border-l2)',
+  } : {};
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string }>();
   const [repos, setRepos] = useState<{
     items: SemanticRepo[]; total?: number; hasMore: boolean; loading: boolean; error: string;
@@ -3108,7 +3108,7 @@ export function SkillsPanel({
   const selectedKnowledgeLib = knowledgeLibs.items.find((repo) => repo.repoId === knowledgeLibId);
 
   return (
-    <div style={styles.page}>
+    <div style={{ ...styles.page, ...themeVars } as CSSProperties}>
       <div style={styles.inner}>
         {notice && <NoticeBar notice={notice} t={t} onClose={() => setNotice(undefined)} />}
         {section === 'repos' && renderRepos()}
