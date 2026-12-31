@@ -1404,7 +1404,7 @@ function DomeryLoginPrompt({
 const PANEL_ID = 'ai-visual-data-report';
 const SEMANTIC_PANEL_ID = 'ai-visual-data-report-semantic';
 const DASHBOARD_VISUAL_REPORT_SLOT = 'ai-dashboard.dashboards.visual-report';
-const DASHBOARD_REPORT_SLOT = 'ai-dashboard.dashboards.html-report';
+const VISUAL_REPORT_HUB_SLOT = 'ai-visual-data-report.dashboards.html-report';
 const DASHBOARD_SHARED_STYLE_SLOT = 'ai-dashboard.dashboards.shared-style';
 const SHARED_REPORT_STYLE_STORAGE_KEY = 'ai-dashboard.report-style.v1';
 const OVERVIEW_TAB = '__overview__';
@@ -2352,7 +2352,7 @@ export function apply(ctx: ClientContext): void {
         {
           name: 'main', key: PANEL_ID, locale: LOCALE_NAMESPACE,
           // 独立安装时也充当共享看板宿主，html-report 检测到后复用本面板而不再注册自己的入口。
-          children: { [DASHBOARD_REPORT_SLOT]: { kind: 'single', scope: 'root' } },
+          children: { [VISUAL_REPORT_HUB_SLOT]: { kind: 'single', scope: 'root' } },
         },
         (props: MainPanelProps) => <StandaloneArtifactsPanel {...props} />,
       ));
