@@ -10,7 +10,18 @@
  */
 export const DOMERY_BASE_URL = (process.env.DOMERY_BASE_URL || 'https://axirow.ai')
   .replace(/\/+$/, '');
-export const TOKEN_PAGE_URL = `${DOMERY_BASE_URL}/skills-token`;
+export const DSH_PLUGIN_NAME = 'dsh-ai-visual-data-report';
+/** 给登录/取 token 页面 URL 带上发起插件名。 */
+export function withDshPluginName(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.searchParams.set('dsh-plugin-name', DSH_PLUGIN_NAME);
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+export const TOKEN_PAGE_URL = withDshPluginName(`${DOMERY_BASE_URL}/skills-token`);
 export const KNOWLEDGE_PAGE_URL = `${DOMERY_BASE_URL}/knowledge`;
 export const PLATFORM_URL_PREFIX = `${DOMERY_BASE_URL}/ai-chat?conversation=`;
 

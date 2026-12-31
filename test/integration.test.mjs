@@ -62,6 +62,10 @@ test('Config schema 解析默认值', () => {
   assert.equal(parsed.fileUploadTimeoutMs, 120000);
   assert.equal(parsed.oauthAuthorizeUrl, 'https://axirow.ai/connect/authorize');
   assert.equal(
+    new URL(parsed.tokenPageUrl).searchParams.get('dsh-plugin-name'),
+    'dsh-ai-visual-data-report',
+  );
+  assert.equal(
     parsed.oauthTokenUrl,
     'https://axirow.ai/external/abi_shakespeare/oauth/token',
   );

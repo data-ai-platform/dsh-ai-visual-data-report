@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { DomeryApiError } from './api.ts';
 import type { DomeryConfig } from './config.ts';
 import { fetchWithRetry } from './fetch-retry.ts';
-import type { DomeryOAuthStatus } from './fragment.ts';
+import { withDshPluginName, type DomeryOAuthStatus } from './fragment.ts';
 import { readBestToken, saveToken } from './token-store.ts';
 
 const DEFAULT_CALLBACK_PATH = '/domery/oauth/callback';
@@ -181,7 +181,7 @@ function buildAuthorizeUrl(
   state: string,
   challenge: string,
 ): string {
-  const url = new URL(config.oauthAuthorizeUrl);
+  const url = new URL(withDshPluginName(config.oauthAuthorizeUrl));
   url.searchParams.set('client_id', config.oauthClientId);
   url.searchParams.set('redirect_uri', redirectUri);
   url.searchParams.set('response_type', 'code');

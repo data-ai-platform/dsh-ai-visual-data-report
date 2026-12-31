@@ -65,6 +65,7 @@ test('OAuth2: 授权链接、回调换 token、落盘与等待结果', async () 
     assert.equal(authorizeUrl.searchParams.get('redirect_uri'), start.redirectUri);
     assert.equal(authorizeUrl.searchParams.get('response_type'), 'code');
     assert.equal(authorizeUrl.searchParams.get('scope'), 'skills');
+    assert.equal(authorizeUrl.searchParams.get('dsh-plugin-name'), 'dsh-ai-visual-data-report');
     assert.equal(authorizeUrl.searchParams.get('code_challenge_method'), 'S256');
     const state = authorizeUrl.searchParams.get('state');
     const challenge = authorizeUrl.searchParams.get('code_challenge');
