@@ -50,6 +50,16 @@ export function hasHtmlExtension(name: string): boolean {
   return /\.html?$/i.test(name.trim().replace(/[?#].*$/u, ''));
 }
 
+/** 旧记录缺少 artifactType 时按文件扩展名兜底判断产物类型。 */
+export function artifactTypeFromFileName(fileName: string): DomeryArtifactType {
+  const base = fileName.trim().replace(/[?#].*$/u, '').split(/[\\/]/u).pop()?.toLowerCase() ?? '';
+  if (base.endsWith('.pptx') || base.endsWith('.ppt')) return 'ppt';
+  if (['.png', '.jpg', '.jpeg', '.webp', '.svg'].some((extension) => base.endsWith(extension))) {
+    return 'illustration';
+  }
+  return 'html';
+}
+
 function expandHome(path: string): string {
   if (path === '~') return homedir();
   if (path.startsWith('~/')) return join(homedir(), path.slice(2));
@@ -70,7 +80,7 @@ function normalizeStored(value: unknown): StoredArtifact | undefined {
   if (!conversationId || !fileName) return undefined;
   const artifactType = ARTIFACT_TYPES.includes(root.artifactType as DomeryArtifactType)
     ? root.artifactType as DomeryArtifactType
-    : 'html';
+    : artifactTypeFromFileName(fileName);
   return {
     conversationId,
     fileName,

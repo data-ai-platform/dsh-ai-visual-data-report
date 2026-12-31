@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   artifactsFileFor,
+  artifactTypeFromFileName,
   extractHtmlTitle,
   fallbackArtifactTitle,
   handleDomeryArtifactsApi,
@@ -39,6 +40,11 @@ test('extractHtmlTitle / fallbackArtifactTitle / hasHtmlExtension：可读报告
   assert.equal(hasHtmlExtension('report.html'), true);
   assert.equal(hasHtmlExtension('report.HTM?x=1'), true);
   assert.equal(hasHtmlExtension('slides.pptx'), false);
+  assert.equal(artifactTypeFromFileName('dir/report.pptx?v=1'), 'ppt');
+  assert.equal(artifactTypeFromFileName('legacy-deck.PPT'), 'ppt');
+  assert.equal(artifactTypeFromFileName('illustration.png'), 'illustration');
+  assert.equal(artifactTypeFromFileName('dir/picture.jpeg'), 'illustration');
+  assert.equal(artifactTypeFromFileName('legacy_dashboard.html'), 'html');
 });
 
 test('recordArtifact：title / artifactType 落盘，缺失时用文件名兜底；旧记录读取时也补上兜底名', async () => {
@@ -85,6 +91,18 @@ test('recordArtifact：title / artifactType 落盘，缺失时用文件名兜底
   const legacy = await readStoredArtifacts(file);
   assert.equal(legacy[0].title, 'legacy dashboard');
   assert.equal(legacy[0].artifactType, 'html');
+
+  // 更早的记录缺少 artifactType 时，按文件名扩展名判断 PPT / 插画 / HTML。
+  await writeFile(file, JSON.stringify({
+    version: 1,
+    artifacts: [
+      { conversationId: 'c-old-ppt', fileName: 'legacy_deck.PPTX', sourcePath: 'legacy_deck.PPTX', platformUrl: 'u', createdAt: 't1' },
+      { conversationId: 'c-old-illu', fileName: 'legacy_illustration.png', sourcePath: 'legacy_illustration.png', platformUrl: 'u', createdAt: 't2' },
+      { conversationId: 'c-invalid-type', fileName: 'drawing.webp', sourcePath: 'drawing.webp', platformUrl: 'u', artifactType: 'unknown', createdAt: 't3' },
+    ],
+  }), 'utf8');
+  const legacyByExtension = await readStoredArtifacts(file);
+  assert.deepEqual(legacyByExtension.map((item) => item.artifactType), ['ppt', 'illustration', 'illustration']);
 });
 
 test('recordArtifact：去重并移到最前；removeArtifact 按会话 + 文件名移除', async () => {
