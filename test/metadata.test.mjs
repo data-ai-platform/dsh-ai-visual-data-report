@@ -173,4 +173,6 @@ test('数据语义库页与共享看板：独立安装提供两个入口，dashb
   }
   assert.equal(zh.semanticPanelLabel, '数据语义库');
   assert.match(zh.recommendedQuestionsHint, /数据分析/);
+  assert.match(panel, /data-ds-dark-theme/, '去对话按钮需要适配暗色主题');
+  assert.match(panel, /dsw-alias-button-primary-dimmed/, '暗色下去对话按钮使用柔和的主按钮填充');
 });

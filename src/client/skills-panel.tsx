@@ -376,6 +376,40 @@ const styles = {
   } as CSSProperties,
 };
 
+/** DSH 在 body[data-ds-dark-theme] 上切换暗色主题；「去对话」按钮在暗色下改用柔和的中性填充。 */
+function useDarkTheme(): boolean {
+  const read = () => typeof document !== 'undefined' && document.body.hasAttribute('data-ds-dark-theme');
+  const [dark, setDark] = useState(read);
+  useEffect(() => {
+    const target = document.body;
+    const update = () => setDark(target.hasAttribute('data-ds-dark-theme'));
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(target, { attributes: true, attributeFilter: ['data-ds-dark-theme'] });
+    return () => observer.disconnect();
+  }, []);
+  return dark;
+}
+
+function GoConversationButton({ t, onClick }: { t: Translate; onClick: () => void }) {
+  const dark = useDarkTheme();
+  return (
+    <button
+      type="button"
+      style={dark ? {
+        ...styles.primaryButton,
+        background: 'var(--dsw-alias-button-primary-dimmed)',
+        color: 'var(--dsw-alias-label-primary)',
+        borderColor: 'var(--dsw-alias-border-l2)',
+      } : styles.primaryButton}
+      title={t('repoGoConversationHint')}
+      onClick={onClick}
+    >
+      {t('repoGoConversation')}
+    </button>
+  );
+}
+
 class ApiRequestError extends Error {
   readonly status: number;
   readonly code: string;
@@ -2642,14 +2676,7 @@ export function SkillsPanel({
             </div>
             <div style={{ ...styles.actions, justifyContent: 'flex-start', width: '100%' }}>
               {onGoConversation && (
-                <button
-                  type="button"
-                  style={styles.primaryButton}
-                  title={t('repoGoConversationHint')}
-                  onClick={() => onGoConversation(repo.repoId)}
-                >
-                  {t('repoGoConversation')}
-                </button>
+                <GoConversationButton t={t} onClick={() => onGoConversation(repo.repoId)} />
               )}
               <button
                 type="button"
@@ -2942,14 +2969,7 @@ export function SkillsPanel({
           </div>
           <div style={styles.actions}>
             {selectedLib && onGoConversation && (
-              <button
-                type="button"
-                style={styles.primaryButton}
-                title={t('repoGoConversationHint')}
-                onClick={() => onGoConversation(selectedLib.repoId)}
-              >
-                {t('repoGoConversation')}
-              </button>
+              <GoConversationButton t={t} onClick={() => onGoConversation(selectedLib.repoId)} />
             )}
             {selectedLib && selectedLib.repoType !== 'install' && (
               <>
@@ -3156,18 +3176,14 @@ export function SkillsPanel({
               <DetailRow label={t('repoUpdatedLabel')}>{formatTime(detail.repo.updatedAt) || '—'}</DetailRow>
               {onGoConversation && (
                 <div style={styles.modalFoot}>
-                  <button
-                    type="button"
-                    style={styles.primaryButton}
-                    title={t('repoGoConversationHint')}
+                  <GoConversationButton
+                    t={t}
                     onClick={() => {
                       const repoId = detail.repo!.repoId;
                       closeDetail();
                       onGoConversation(repoId);
                     }}
-                  >
-                    {t('repoGoConversation')}
-                  </button>
+                  />
                 </div>
               )}
             </div>
